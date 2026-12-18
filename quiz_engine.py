@@ -17,6 +17,7 @@ MODEL = "gemini-3.5-flash-lite"
 
 @st.cache_resource
 def get_client():
+
     api_key = st.secrets.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -47,6 +48,7 @@ def get_client():
 # ==================================================
 
 def generate(prompt):
+
     try:
         client = get_client()
 
@@ -61,24 +63,26 @@ def generate(prompt):
         return response.text.strip()
 
     except Exception as e:
+
         error = str(e)
 
         if "503" in error or "UNAVAILABLE" in error:
             raise RuntimeError(
-                "Gemini is temporarily overloaded. "
-                "Please try again shortly."
+                "Gemini is temporarily overloaded. Try again shortly."
             ) from e
 
         if "429" in error or "RESOURCE_EXHAUSTED" in error:
             raise RuntimeError(
-                "Gemini API quota or rate limit reached. "
-                "Please try again later."
+                "Gemini API quota or rate limit reached. Try again later."
             ) from e
 
-        raise RuntimeError(f"Gemini API error: {error}") from e
+        raise RuntimeError(
+            f"Gemini API error: {error}"
+        ) from e
 
 
 def generate_json(prompt):
+
     raw = generate(prompt)
 
     raw = raw.replace("```json", "").replace("```", "").strip()
@@ -87,6 +91,7 @@ def generate_json(prompt):
         return json.loads(raw)
 
     except json.JSONDecodeError:
+
         start = raw.find("{")
         end = raw.rfind("}")
 
@@ -97,6 +102,7 @@ def generate_json(prompt):
 
         try:
             return json.loads(raw[start:end + 1])
+
         except json.JSONDecodeError as e:
             raise ValueError(
                 "Gemini returned malformed JSON. Please try again."
@@ -132,10 +138,10 @@ def extract_notes(uploaded_file):
             pages = []
 
             for page in reader.pages:
-                text = page.extract_text() or ""
+                page_text = page.extract_text() or ""
 
-                if text.strip():
-                    pages.append(text)
+                if page_text.strip():
+                    pages.append(page_text)
 
             extracted = "\n\n".join(pages)
 
@@ -195,7 +201,9 @@ def extract_notes(uploaded_file):
             )
 
             if not response.text:
-                raise ValueError("No text could be extracted.")
+                raise ValueError(
+                    "No text could be extracted."
+                )
 
             return response.text.strip()[:30000]
 
@@ -269,7 +277,9 @@ STUDY MATERIAL:
     questions = data.get("questions", [])
 
     if not isinstance(questions, list):
-        raise ValueError("Invalid question list returned by Gemini.")
+        raise ValueError(
+            "Invalid question list returned by Gemini."
+        )
 
     valid_questions = []
 
@@ -305,7 +315,11 @@ STUDY MATERIAL:
                 except ValueError:
                     continue
 
-        if not isinstance(answer, int) or answer not in range(4):
+        if (
+            not isinstance(answer, int)
+            or isinstance(answer, bool)
+            or answer not in range(4)
+        ):
             continue
 
         valid_questions.append({
@@ -441,8 +455,8 @@ Provide a clear, structured answer.
 
 def score(questions, answers):
 
-    correct = 0
     total = len(questions)
+    correct = 0
 
     details = []
     topic_stats = {}
@@ -457,16 +471,11 @@ def score(questions, answers):
             q.get("correct_answer", q.get("correct", 0))
         )
 
-        # Retrieve submitted answer
+        # Get submitted answer
         if isinstance(answers, dict):
-
-            selected = answers.get(
-                i,
-                answers.get(str(i))
-            )
+            selected = answers.get(i, answers.get(str(i)))
 
         elif isinstance(answers, list) and i < len(answers):
-
             selected = answers[i]
 
         else:
@@ -484,8 +493,7 @@ def score(questions, answers):
                 except (ValueError, TypeError):
                     correct_index = -1
 
-        elif isinstance(correct_answer, int):
-
+        elif isinstance(correct_answer, int) and not isinstance(correct_answer, bool):
             correct_index = correct_answer
 
         else:
@@ -503,19 +511,21 @@ def score(questions, answers):
                 except (ValueError, TypeError):
                     selected_index = -1
 
-        elif isinstance(selected, int):
-
+        elif isinstance(selected, int) and not isinstance(selected, bool):
             selected_index = selected
 
         else:
             selected_index = -1
 
-        is_correct = selected_index == correct_index
+        is_correct = (
+            selected_index == correct_index
+            and correct_index in range(len(options))
+        )
 
         if is_correct:
             correct += 1
 
-        # Initialize topic
+        # Initialize topic statistics
         if topic not in topic_stats:
 
             topic_stats[topic] = {
@@ -529,25 +539,40 @@ def score(questions, answers):
         if is_correct:
             topic_stats[topic]["correct"] += 1
 
+        # Convert indexes into readable answers
+        selected_text = (
+            options[selected_index]
+            if 0 <= selected_index < len(options)
+            else None
+        )
+
+        correct_text = (
+            options[correct_index]
+            if 0 <= correct_index < len(options)
+            else str(correct_answer)
+        )
+
         details.append({
             "question": q.get("question", ""),
             "topic": topic,
-            "selected": selected,
-            "correct_answer": correct_answer,
+            "correct": is_correct,
             "is_correct": is_correct,
+            "your_answer": selected_text,
+            "selected": selected_text,
+            "correct_answer": correct_text,
             "explanation": q.get("explanation", "")
         })
 
     # Calculate topic accuracy
-    for topic, data in topic_stats.items():
+    for data in topic_stats.values():
 
         data["accuracy"] = round(
-            (data["correct"] / data["total"]) * 100
+            data["correct"] / data["total"] * 100
         ) if data["total"] else 0
 
     # Calculate overall accuracy
     accuracy = round(
-        (correct / total) * 100
+        correct / total * 100
     ) if total else 0
 
     return {
@@ -573,7 +598,7 @@ def make_report(result):
 
     accuracy = result.get(
         "accuracy",
-        round((correct / total) * 100) if total else 0
+        round(correct / total * 100) if total else 0
     )
 
     topics = result.get("topics", {})
@@ -589,7 +614,7 @@ def make_report(result):
         topic_accuracy = stats.get(
             "accuracy",
             round(
-                (topic_correct / topic_total) * 100
+                topic_correct / topic_total * 100
             ) if topic_total else 0
         )
 
@@ -602,19 +627,75 @@ def make_report(result):
 
         if topic_accuracy < 60:
             weak_topics.append(entry)
+
         else:
             strong_topics.append(entry)
 
-    return {
-        "correct": correct,
-        "total": total,
-        "accuracy": accuracy,
-        "weak_topics": weak_topics,
-        "strong_topics": strong_topics,
-        "topics": topics,
-        "recommendation": (
-            "Revise your weakest topics and attempt another quiz."
-            if weak_topics else
-            "Good performance. Continue practising to maintain mastery."
+    # Build a text report for st.markdown and download_button
+    report = [
+        "# Cram.exe — Performance Report",
+        "",
+        f"**Overall score:** {correct}/{total}",
+        f"**Overall accuracy:** {accuracy}%",
+        "",
+        "## Topic Performance",
+        ""
+    ]
+
+    for topic, stats in topics.items():
+
+        report.append(
+            f"- **{topic}:** "
+            f"{stats.get('correct', 0)}/"
+            f"{stats.get('total', 0)} "
+            f"({stats.get('accuracy', 0)}%)"
         )
-    }
+
+    report.extend([
+        "",
+        "## Topics to Revise",
+        ""
+    ])
+
+    if weak_topics:
+
+        for item in weak_topics:
+            report.append(
+                f"- **{item['topic']}** — "
+                f"{item['accuracy']}% accuracy. "
+                "Revise this topic and practise more questions."
+            )
+
+    else:
+        report.append(
+            "No weak topics identified in this quiz."
+        )
+
+    report.extend([
+        "",
+        "## Strong Topics",
+        ""
+    ])
+
+    if strong_topics:
+
+        for item in strong_topics:
+            report.append(
+                f"- **{item['topic']}** — "
+                f"{item['accuracy']}% accuracy."
+            )
+
+    else:
+        report.append("No strong topics identified yet.")
+
+    report.extend([
+        "",
+        "## Recommended Next Steps",
+        "",
+        "1. Review the topics listed under Topics to Revise.",
+        "2. Revisit relevant definitions, formulas and examples.",
+        "3. Attempt another quiz using your study notes.",
+        "4. Review incorrect answers and their explanations."
+    ])
+
+    return "\n".join(report)

@@ -7,7 +7,7 @@ from google import genai
 from pypdf import PdfReader
 from PIL import Image
 
-MODEL = "gemini-2.5-flash"
+MODEL = "gemini-3.5-flash-lite"
 
 
 def ai():

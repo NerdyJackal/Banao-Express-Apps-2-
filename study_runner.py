@@ -1,387 +1,442 @@
 
 import json
-import random
 import streamlit as st
 import streamlit.components.v1 as components
 
 
-def render_study_runner(questions, height=720):
-    """Render an educational three-lane endless runner."""
-
+def render_study_runner(questions):
     if not questions:
-        st.warning("Generate a quiz from your notes before playing Study Runner.")
+        st.warning("Generate a quiz before starting Study Runner.")
         return
 
-    # Normalize quiz questions
     game_questions = []
 
-    for q in questions:
-        question = q.get("question", q.get("text", ""))
-        options = q.get("options", q.get("choices", []))
-        answer = q.get(
-            "correct_answer",
-            q.get("answer", q.get("correct", ""))
-        )
-        explanation = q.get("explanation", "Review this concept in your notes.")
+    for item in questions:
+        options = item.get("options", [])
+        answer = item.get("answer", "")
 
-        if not question or len(options) < 2:
-            continue
-
-        if isinstance(answer, int) and 0 <= answer < len(options):
-            answer_index = answer
-        else:
-            answer_index = next(
-                (i for i, option in enumerate(options)
-                 if str(option).strip().lower() == str(answer).strip().lower()),
-                -1
-            )
-
-        if answer_index == -1:
+        if not options or answer not in options:
             continue
 
         game_questions.append({
-            "question": str(question),
-            "options": [str(x) for x in options],
-            "answer": answer_index,
-            "explanation": str(explanation)
+            "question": str(item.get("question", "")),
+            "options": [str(option) for option in options],
+            "answer": options.index(answer),
+            "explanation": str(item.get("explanation", "")),
+            "topic": str(item.get("topic", "General"))
         })
 
     if not game_questions:
-        st.error("No usable questions found. Generate a new quiz first.")
+        st.error("No valid questions are available for the game.")
         return
 
-    # Randomize question order
-    random.shuffle(game_questions)
+    st.markdown("### 🏃 Knowledge Runner")
+    st.caption(
+        "Answer questions correctly to collect points. "
+        "Wrong answers cost a life. Learn while you play."
+    )
 
-    payload = json.dumps(game_questions).replace("</", "<\\/")
+    safe_questions = json.dumps(game_questions).replace("</", "<\\/")
 
-    html = r"""
-<!DOCTYPE html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-*{box-sizing:border-box}
-body{
- margin:0;background:#080b16;color:white;
- font-family:Arial,sans-serif;overflow:hidden
-}
-.game{
- position:relative;width:100%;height:680px;
- max-width:900px;margin:auto;overflow:hidden;
- border:1px solid #29304a;border-radius:20px;
- background:linear-gradient(#111a36,#10152b 55%,#080b16);
-}
-.header{
- position:absolute;top:15px;left:0;width:100%;
- display:flex;justify-content:space-around;
- z-index:5;font-weight:bold
-}
-.stat{
- background:#171f38;padding:10px 16px;
- border:1px solid #303c60;border-radius:12px
-}
-.track{
- position:absolute;left:10%;right:10%;top:0;bottom:0;
- background:linear-gradient(90deg,#11182c,#202b48,#11182c);
- border-left:3px solid #53617f;
- border-right:3px solid #53617f;
- overflow:hidden
-}
-.lane-line{
- position:absolute;top:0;bottom:0;width:2px;
- background:repeating-linear-gradient(
- to bottom,#8290b4 0 35px,transparent 35px 70px
- );
- opacity:.35
-}
-.lane-line.one{left:33.33%}
-.lane-line.two{left:66.66%}
-.player{
- position:absolute;bottom:85px;left:50%;
- width:42px;height:55px;border-radius:15px 15px 8px 8px;
- background:linear-gradient(135deg,#a78bfa,#5ee7ff);
- box-shadow:0 0 25px #8b5cf6;
- transform:translateX(-50%);
- transition:left .15s;z-index:3
-}
-.player:before{
- content:"";position:absolute;width:25px;height:25px;
- background:#e5e7eb;border-radius:50%;
- top:-19px;left:9px
-}
-.object{
- position:absolute;left:50%;transform:translateX(-50%);
- z-index:2
-}
-.coin{
- width:24px;height:24px;border-radius:50%;
- background:#facc15;border:4px solid #fff0a3;
- box-shadow:0 0 18px #facc15
-}
-.barrier{
- width:55px;height:50px;border-radius:8px;
- background:linear-gradient(135deg,#fb7185,#be123c);
- border:2px solid #fecdd3;
- box-shadow:0 0 16px #fb7185
-}
-.question-box{
- display:none;position:absolute;z-index:10;
- top:50%;left:50%;transform:translate(-50%,-50%);
- width:88%;max-width:540px;padding:23px;
- border-radius:18px;background:#111a31;
- border:1px solid #8b5cf6;
- box-shadow:0 0 50px #000b;
-}
-.question-box h3{line-height:1.45}
-.question-box button{
- width:100%;padding:12px;margin:5px 0;
- color:white;background:#202c49;border:1px solid #465477;
- border-radius:10px;text-align:left;cursor:pointer
-}
-.question-box button:hover{background:#51418c}
-.feedback{margin-top:12px;line-height:1.5}
-.overlay{
- position:absolute;inset:0;z-index:20;
- background:#080b16ed;display:flex;
- align-items:center;justify-content:center;
- text-align:center;padding:25px
-}
-.panel{max-width:450px}
-.panel h1{font-size:35px;color:#a78bfa}
-.main-btn{
- background:linear-gradient(90deg,#8b5cf6,#06b6d4);
- color:white;border:0;padding:14px 28px;
- border-radius:12px;font-size:16px;
- font-weight:bold;cursor:pointer
-}
-.controls{
- position:absolute;bottom:17px;width:100%;
- display:flex;justify-content:space-around;z-index:5
-}
-.controls button{
- width:75px;height:48px;border-radius:12px;
- border:1px solid #53617f;background:#1b2742;
- color:white;font-size:22px
-}
-.hint{color:#9ca9c7;font-size:12px;margin-top:12px}
-</style>
-</head>
-<body>
-<div class="game">
- <div class="header">
-  <div class="stat">⭐ <span id="score">0</span></div>
-  <div class="stat">🪙 <span id="coins">0</span></div>
-  <div class="stat">⚡ Level <span id="level">1</span></div>
- </div>
+    html = """
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        * { box-sizing: border-box; }
 
- <div class="track" id="track">
-  <div class="lane-line one"></div>
-  <div class="lane-line two"></div>
-  <div class="player" id="player"></div>
- </div>
+        body {
+            margin: 0;
+            padding: 12px;
+            background: #090d1b;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
 
- <div class="question-box" id="questionBox">
-  <div style="color:#a78bfa;font-weight:bold">KNOWLEDGE GATE</div>
-  <h3 id="question"></h3>
-  <div id="answers"></div>
-  <div class="feedback" id="feedback"></div>
- </div>
+        .game {
+            max-width: 760px;
+            margin: auto;
+            background: linear-gradient(145deg, #151c35, #101426);
+            border: 1px solid #303b61;
+            border-radius: 18px;
+            padding: 18px;
+        }
 
- <div class="controls">
-  <button onclick="move(-1)">←</button>
-  <button onclick="move(1)">→</button>
- </div>
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 18px;
+        }
 
- <div class="overlay" id="overlay">
-  <div class="panel">
-   <div style="font-size:55px">🏃</div>
-   <h1>STUDY RUNNER</h1>
-   <p>Run, collect knowledge tokens and answer questions to master your topic.</p>
-   <button class="main-btn" onclick="startGame()">START RUN</button>
-   <div class="hint">Use ← → or A / D keys. Mobile: swipe or tap arrows.</div>
-  </div>
- </div>
-</div>
+        .stat {
+            background: #202a48;
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 14px;
+        }
 
-<script>
-const questions = QUESTIONS_PLACEHOLDER;
+        .track {
+            height: 12px;
+            background: #293250;
+            border-radius: 20px;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
 
-let lane=1,score=0,coins=0,level=1;
-let running=false,paused=false;
-let objects=[],questionIndex=0;
-let speed=4,spawnTimer=0,questionTimer=0;
-let animation=null,lastTime=0;
+        .progress {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #7c5cff, #25d9ff);
+            transition: width .3s;
+        }
 
-const track=document.getElementById("track");
-const player=document.getElementById("player");
-const overlay=document.getElementById("overlay");
+        .arena {
+            min-height: 110px;
+            border-radius: 14px;
+            background:
+                radial-gradient(circle at 50% 50%, #273c68, #151d35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 18px;
+            border: 1px solid #34476e;
+        }
 
-function updatePlayer(){
- player.style.left=(16.67+lane*33.33)+"%";
-}
+        .runner {
+            font-size: 48px;
+            animation: bounce .7s infinite alternate;
+        }
 
-function move(direction){
- if(!running || paused)return;
- lane=Math.max(0,Math.min(2,lane+direction));
- updatePlayer();
-}
+        @keyframes bounce {
+            from { transform: translateY(0); }
+            to { transform: translateY(-9px); }
+        }
 
-document.addEventListener("keydown",e=>{
- if(e.key==="ArrowLeft"||e.key.toLowerCase()==="a")move(-1);
- if(e.key==="ArrowRight"||e.key.toLowerCase()==="d")move(1);
-});
+        .topic {
+            color: #42d9ff;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 10px;
+        }
 
-let touchX=0;
-track.addEventListener("touchstart",e=>{
- touchX=e.touches[0].clientX;
-},{passive:true});
-track.addEventListener("touchend",e=>{
- let diff=e.changedTouches[0].clientX-touchX;
- if(Math.abs(diff)>25)move(diff>0?1:-1);
-},{passive:true});
+        .question {
+            font-size: 20px;
+            font-weight: bold;
+            line-height: 1.45;
+            margin-bottom: 18px;
+        }
 
-function createObject(type){
- let laneNumber=Math.floor(Math.random()*3);
- let el=document.createElement("div");
- el.className="object "+(type==="coin"?"coin":"barrier");
- el.style.left=(16.67+laneNumber*33.33)+"%";
- el.style.top="-45px";
- track.appendChild(el);
- objects.push({el,lane:laneNumber,y:-45,type});
-}
+        .options {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
 
-function updateObjects(delta){
- let distance=speed*delta/16;
- objects.forEach(o=>{
-  o.y+=distance;
-  o.el.style.top=o.y+"px";
+        button {
+            cursor: pointer;
+            border: 1px solid #3a4569;
+            background: #202a48;
+            color: white;
+            padding: 14px;
+            border-radius: 11px;
+            font-size: 14px;
+            text-align: left;
+            transition: .2s;
+        }
 
-  if(o.y>490 && o.y<555 && o.lane===lane){
-   if(o.type==="coin"){
-    coins++;score+=10;
-    document.getElementById("coins").textContent=coins;
-    document.getElementById("score").textContent=score;
-    o.y=1000;
-   }else{
-    o.y=1000;
-    score=Math.max(0,score-5);
-    document.getElementById("score").textContent=score;
-   }
-  }
- });
- objects=objects.filter(o=>{
-  if(o.y>700){o.el.remove();return false}
-  return true;
- });
-}
+        button:hover:not(:disabled) {
+            border-color: #8d78ff;
+            background: #303b62;
+            transform: translateY(-2px);
+        }
 
-function showQuestion(){
- if(!running || paused)return;
- paused=true;
- let q=questions[questionIndex%questions.length];
- questionIndex++;
+        button:disabled {
+            cursor: default;
+            opacity: .8;
+        }
 
- document.getElementById("question").textContent=q.question;
- document.getElementById("feedback").textContent="";
- let answers=document.getElementById("answers");
- answers.innerHTML="";
+        .feedback {
+            margin-top: 15px;
+            padding: 13px;
+            border-radius: 10px;
+            display: none;
+            line-height: 1.5;
+            font-size: 14px;
+        }
 
- q.options.forEach((option,index)=>{
-  let btn=document.createElement("button");
-  btn.textContent=String.fromCharCode(65+index)+". "+option;
-  btn.onclick=()=>answerQuestion(index,q);
-  answers.appendChild(btn);
- });
+        .good {
+            display: block;
+            background: #123a31;
+            border: 1px solid #238b6c;
+        }
 
- document.getElementById("questionBox").style.display="block";
-}
+        .bad {
+            display: block;
+            background: #402329;
+            border: 1px solid #a64b5b;
+        }
 
-function answerQuestion(index,q){
- let feedback=document.getElementById("feedback");
- let buttons=document.querySelectorAll("#answers button");
- buttons.forEach(b=>b.disabled=true);
+        .next {
+            margin-top: 15px;
+            width: 100%;
+            text-align: center;
+            background: #7255ed;
+            border: none;
+            font-weight: bold;
+            display: none;
+        }
 
- if(index===q.answer){
-  score+=100;
-  feedback.innerHTML="✅ Correct! +100 points";
- }else{
-  feedback.innerHTML="❌ Not quite. Correct answer: "+
-   q.options[q.answer]+"<br><br>"+q.explanation;
- }
- document.getElementById("score").textContent=score;
+        .start {
+            width: 100%;
+            text-align: center;
+            background: #7255ed;
+            border: none;
+            font-weight: bold;
+            margin-top: 10px;
+        }
 
- setTimeout(()=>{
-  document.getElementById("questionBox").style.display="none";
-  paused=false;
-  questionTimer=0;
- },2200);
-}
+        .finish {
+            display: none;
+            text-align: center;
+            padding: 25px 10px;
+        }
 
-function gameLoop(timestamp){
- if(!running)return;
- let delta=Math.min(timestamp-lastTime||16,40);
- lastTime=timestamp;
+        .finish h2 {
+            font-size: 28px;
+        }
 
- if(!paused){
-  spawnTimer+=delta;
-  questionTimer+=delta;
+        .big {
+            font-size: 40px;
+            margin: 12px;
+        }
 
-  if(spawnTimer>Math.max(450,1100-level*100)){
-   createObject(Math.random()<0.55?"coin":"barrier");
-   spawnTimer=0;
-  }
+        .small {
+            color: #aab5d1;
+            font-size: 13px;
+            line-height: 1.5;
+        }
 
-  updateObjects(delta);
-  level=1+Math.floor(score/250);
-  speed=4+level*.4;
-  document.getElementById("level").textContent=level;
+        @media(max-width: 500px) {
+            .options { grid-template-columns: 1fr; }
+            .question { font-size: 18px; }
+            .game { padding: 13px; }
+        }
+    </style>
+    </head>
 
-  if(questionTimer>12000){
-   questionTimer=0;
-   showQuestion();
-  }
- }
- animation=requestAnimationFrame(gameLoop);
-}
+    <body>
+    <div class="game">
 
-function startGame(){
- objects.forEach(o=>o.el.remove());
- objects=[];
- lane=1;score=0;coins=0;level=1;
- questionIndex=0;speed=4;
- spawnTimer=0;questionTimer=0;
- paused=false;running=true;lastTime=0;
+        <div class="stats">
+            <div class="stat">⭐ Score: <b id="score">0</b></div>
+            <div class="stat">❤️ Lives: <b id="lives">3</b></div>
+            <div class="stat">📚 Question: <b id="number">0</b></div>
+        </div>
 
- updatePlayer();
- document.getElementById("score").textContent=0;
- document.getElementById("coins").textContent=0;
- document.getElementById("level").textContent=1;
- document.getElementById("questionBox").style.display="none";
- overlay.style.display="none";
+        <div class="track">
+            <div class="progress" id="progress"></div>
+        </div>
 
- if(animation)cancelAnimationFrame(animation);
- animation=requestAnimationFrame(gameLoop);
-}
+        <div id="gameArea">
+            <div class="arena">
+                <div class="runner">🏃</div>
+            </div>
 
-// End run when the player chooses to stop.
-function endRun(){
- running=false;
- if(animation)cancelAnimationFrame(animation);
- overlay.innerHTML=`
-  <div class="panel">
-   <h1>RUN COMPLETE!</h1>
-   <h2>${score} points</h2>
-   <p>Knowledge tokens collected: ${coins}</p>
-   <p>Questions attempted: ${questionIndex}</p>
-   <button class="main-btn" onclick="startGame()">PLAY AGAIN</button>
-  </div>`;
- overlay.style.display="flex";
-}
-</script>
-</body>
-</html>
-"""
-    html = html.replace("QUESTIONS_PLACEHOLDER", payload)
+            <div class="topic" id="topic">READY?</div>
+            <div class="question" id="question">
+                Your knowledge adventure starts here.
+            </div>
 
-    components.html(html, height=height, scrolling=False)
+            <div class="options" id="options"></div>
+
+            <div class="feedback" id="feedback"></div>
+
+            <button class="next" id="next" onclick="nextQuestion()">
+                Continue →
+            </button>
+
+            <button class="start" id="start" onclick="startGame()">
+                START RUNNING →
+            </button>
+        </div>
+
+        <div class="finish" id="finish">
+            <div class="big">🏆</div>
+            <h2 id="finishTitle">Run Complete!</h2>
+            <div class="big" id="finalScore">0 XP</div>
+            <p id="finalText"></p>
+            <p class="small" id="finalAccuracy"></p>
+            <button class="start" onclick="restartGame()">
+                PLAY AGAIN ↻
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+    const questions = QUESTIONS_PLACEHOLDER;
+
+    let current = 0;
+    let score = 0;
+    let lives = 3;
+    let correct = 0;
+    let answered = false;
+    let finished = false;
+
+    function updateStats() {
+        document.getElementById("score").textContent = score;
+        document.getElementById("lives").textContent = lives;
+        document.getElementById("number").textContent =
+            Math.min(current + 1, questions.length);
+
+        document.getElementById("progress").style.width =
+            (current / questions.length * 100) + "%";
+    }
+
+    function startGame() {
+        document.getElementById("start").style.display = "none";
+        showQuestion();
+    }
+
+    function showQuestion() {
+        if (current >= questions.length || lives <= 0) {
+            endGame();
+            return;
+        }
+
+        answered = false;
+
+        const q = questions[current];
+
+        document.getElementById("topic").textContent = q.topic;
+        document.getElementById("question").textContent = q.question;
+        document.getElementById("feedback").style.display = "none";
+        document.getElementById("next").style.display = "none";
+
+        const options = document.getElementById("options");
+        options.replaceChildren();
+
+        q.options.forEach((option, index) => {
+            const button = document.createElement("button");
+            button.textContent = option;
+            button.onclick = () => chooseAnswer(index, button);
+            options.appendChild(button);
+        });
+
+        updateStats();
+    }
+
+    function chooseAnswer(index, selectedButton) {
+        if (answered || finished) return;
+
+        answered = true;
+
+        const q = questions[current];
+        const buttons = document.querySelectorAll("#options button");
+        const feedback = document.getElementById("feedback");
+
+        buttons.forEach(button => button.disabled = true);
+
+        if (index === q.answer) {
+            score += 100;
+            correct++;
+
+            selectedButton.style.borderColor = "#35d6a0";
+            selectedButton.style.background = "#14533f";
+
+            feedback.textContent =
+                "✅ Correct! +100 points. " + q.explanation;
+
+            feedback.className = "feedback good";
+        } else {
+            lives--;
+
+            selectedButton.style.borderColor = "#ff657b";
+            selectedButton.style.background = "#542b37";
+
+            buttons[q.answer].style.borderColor = "#35d6a0";
+
+            feedback.textContent =
+                "❌ Not quite. Correct answer: " +
+                q.options[q.answer] + ". " + q.explanation;
+
+            feedback.className = "feedback bad";
+        }
+
+        updateStats();
+
+        document.getElementById("next").style.display = "block";
+
+        if (current === questions.length - 1 || lives <= 0) {
+            document.getElementById("next").textContent = "FINISH RUN →";
+        } else {
+            document.getElementById("next").textContent = "CONTINUE →";
+        }
+    }
+
+    function nextQuestion() {
+        if (!answered) return;
+
+        current++;
+
+        if (current >= questions.length || lives <= 0) {
+            endGame();
+        } else {
+            showQuestion();
+        }
+    }
+
+    function endGame() {
+        finished = true;
+
+        document.getElementById("gameArea").style.display = "none";
+        document.getElementById("finish").style.display = "block";
+
+        document.getElementById("progress").style.width = "100%";
+
+        const accuracy = questions.length
+            ? Math.round(correct / Math.max(current, 1) * 100)
+            : 0;
+
+        document.getElementById("finalScore").textContent =
+            score + " XP";
+
+        document.getElementById("finishTitle").textContent =
+            lives > 0 ? "Run Complete!" : "Run Over!";
+
+        document.getElementById("finalText").textContent =
+            correct + " correct answers out of " + current +
+            " attempted questions.";
+
+        document.getElementById("finalAccuracy").textContent =
+            "Accuracy: " + accuracy + "% · Remaining lives: " + lives;
+    }
+
+    function restartGame() {
+        current = 0;
+        score = 0;
+        lives = 3;
+        correct = 0;
+        answered = false;
+        finished = false;
+
+        document.getElementById("gameArea").style.display = "block";
+        document.getElementById("finish").style.display = "none";
+        document.getElementById("start").style.display = "none";
+
+        updateStats();
+        showQuestion();
+    }
+    </script>
+    </body>
+    </html>
+    """
+
+    html = html.replace("QUESTIONS_PLACEHOLDER", safe_questions)
+
+    components.html(html, height=690, scrolling=False)

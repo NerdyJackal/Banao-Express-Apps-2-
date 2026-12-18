@@ -1,12 +1,29 @@
 
 import streamlit as st
-from quiz_engine import extract_notes, make_questions, score, make_report
+
+from quiz_engine import (
+    extract_notes,
+    make_questions,
+    score,
+    make_report
+)
+from study_runner import render_study_runner
+
+
+# --------------------------------------------------
+# PAGE CONFIG
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Cram.exe | AI Study Companion",
     page_icon="🧠",
     layout="wide"
 )
+
+
+# --------------------------------------------------
+# CUSTOM DESIGN
+# --------------------------------------------------
 
 st.markdown("""
 <style>
@@ -217,14 +234,21 @@ hr {
 }
 
 @keyframes enter {
-    from { opacity: 0; transform: translateY(12px); }
-    to { opacity: 1; transform: translateY(0); }
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 @media (max-width: 640px) {
     .block-container {
         padding: 1rem 1rem 3rem 1rem;
     }
+
     .hero {
         padding: 22px;
     }
@@ -233,7 +257,10 @@ hr {
 """, unsafe_allow_html=True)
 
 
+# --------------------------------------------------
 # SESSION STATE
+# --------------------------------------------------
+
 defaults = {
     "questions": [],
     "answers": {},
@@ -246,14 +273,23 @@ for key, value in defaults.items():
         st.session_state[key] = value
 
 
+# --------------------------------------------------
 # SIDEBAR
+# --------------------------------------------------
+
 with st.sidebar:
     st.markdown("## 🧠 CRAM.EXE")
     st.caption("AI STUDY COMPANION")
     st.divider()
 
     st.markdown("### ⚙️ Quiz settings")
-    count = st.slider("Number of questions", 5, 20, 10)
+
+    count = st.slider(
+        "Number of questions",
+        5,
+        20,
+        10
+    )
 
     st.divider()
 
@@ -261,34 +297,48 @@ with st.sidebar:
     st.caption("Create quizzes from your own study material.")
 
     if st.button("↻ Reset session", use_container_width=True):
-        for key in defaults:
-            st.session_state[key] = defaults[key]
+        for key, value in defaults.items():
+            st.session_state[key] = value
+
         st.rerun()
 
     st.divider()
     st.caption("POWERED BY GEMINI AI")
 
 
+# --------------------------------------------------
 # HERO
+# --------------------------------------------------
+
 st.markdown("""
 <div class="hero">
     <div class="eyebrow">YOUR PERSONAL AI STUDY SPACE</div>
     <h1>Study smarter.<br>Not harder.</h1>
-    <p>Turn your notes into intelligent quizzes.
-    Discover weak spots. Improve with a targeted revision plan.</p>
+    <p>
+        Turn your notes into intelligent quizzes.
+        Discover weak spots. Improve with a targeted revision plan.
+    </p>
 </div>
 """, unsafe_allow_html=True)
 
 
+# --------------------------------------------------
 # NAVIGATION
-create_tab, quiz_tab = st.tabs([
-    "✦  CREATE QUIZ",
-    "◈  TAKE QUIZ"
+# --------------------------------------------------
+
+create_tab, quiz_tab, game_tab = st.tabs([
+    "✦ CREATE QUIZ",
+    "◈ TAKE QUIZ",
+    "🎮 STUDY RUNNER"
 ])
 
 
-# CREATE QUIZ
+# ==================================================
+# TAB 1: CREATE QUIZ
+# ==================================================
+
 with create_tab:
+
     st.markdown("### Build your practice session")
     st.caption("Upload your study material or paste your notes.")
 
@@ -310,27 +360,40 @@ with create_tab:
     st.markdown("")
 
     if st.button(
-        "✦  Generate my quiz",
+        "✦ Generate my quiz",
         type="primary",
         use_container_width=True
     ):
         try:
             if uploaded is None and not pasted.strip():
                 st.warning("Upload a file or paste your notes first.")
+
             else:
-                with st.spinner("✦ Gemini is analysing your study material..."):
-                    source = extract_notes(uploaded) if uploaded else pasted.strip()
+                with st.spinner(
+                    "✦ Gemini is analysing your study material..."
+                ):
+                    source = (
+                        extract_notes(uploaded)
+                        if uploaded
+                        else pasted.strip()
+                    )
 
                     questions = make_questions(source, count)
 
-                    st.session_state.questions = questions
-                    st.session_state.answers = {}
-                    st.session_state.submitted = False
-                    st.session_state.report = ""
+                    if not questions:
+                        st.error(
+                            "No questions were generated. Try different notes."
+                        )
+                    else:
+                        st.session_state.questions = questions
+                        st.session_state.answers = {}
+                        st.session_state.submitted = False
+                        st.session_state.report = ""
 
-                st.success(
-                    f"Your quiz is ready! {len(questions)} questions generated."
-                )
+                        st.success(
+                            f"Your quiz is ready! "
+                            f"{len(questions)} questions generated."
+                        )
 
         except Exception as e:
             st.error(f"Something went wrong: {e}")
@@ -375,11 +438,16 @@ with create_tab:
         """, unsafe_allow_html=True)
 
 
-# TAKE QUIZ
+# ==================================================
+# TAB 2: TAKE QUIZ
+# ==================================================
+
 with quiz_tab:
+
     questions = st.session_state.questions
 
     if not questions:
+
         st.markdown("""
         <div class="panel">
         <h3>🎯 Your quiz is waiting</h3>
@@ -392,12 +460,17 @@ with quiz_tab:
     elif not st.session_state.submitted:
 
         st.markdown("### Your practice session")
-        st.caption(f"{len(questions)} questions · Choose one answer per question.")
+
+        st.caption(
+            f"{len(questions)} questions · Choose one answer per question."
+        )
 
         with st.form("quiz_form"):
+
             selections = {}
 
             for i, question in enumerate(questions):
+
                 st.markdown(
                     f"**QUESTION {i + 1:02d} / {len(questions):02d}**"
                 )
@@ -430,6 +503,7 @@ with quiz_tab:
             st.rerun()
 
     else:
+
         result = score(
             questions,
             st.session_state.answers
@@ -461,7 +535,9 @@ with quiz_tab:
         st.markdown("### Topic breakdown")
 
         for topic, data in result["topics"].items():
+
             st.markdown(f"**{topic}**")
+
             st.progress(data["accuracy"] / 100)
 
             st.caption(
@@ -473,10 +549,12 @@ with quiz_tab:
         st.markdown("### Answer review")
 
         for i, detail in enumerate(result["details"]):
+
             with st.expander(
                 f"{'✓' if detail['correct'] else '✗'} "
                 f"Question {i + 1}: {detail['question']}"
             ):
+
                 st.write(
                     "Your answer:",
                     detail["your_answer"] or "Not answered"
@@ -498,30 +576,86 @@ with quiz_tab:
             use_container_width=True
         ):
             try:
-                with st.spinner("Gemini is analysing your mistakes..."):
+                with st.spinner(
+                    "Gemini is analysing your mistakes..."
+                ):
                     st.session_state.report = make_report(result)
+
             except Exception as e:
                 st.error(str(e))
 
         if st.session_state.report:
+
             st.markdown(
                 '<div class="panel">',
                 unsafe_allow_html=True
             )
+
             st.markdown(st.session_state.report)
-            st.markdown('</div>', unsafe_allow_html=True)
+
+            st.markdown(
+                '</div>',
+                unsafe_allow_html=True
+            )
 
         st.markdown("")
 
-        if st.button("↻ Retake quiz", use_container_width=True):
+        if st.button(
+            "↻ Retake quiz",
+            use_container_width=True
+        ):
             st.session_state.answers = {}
             st.session_state.submitted = False
             st.session_state.report = ""
             st.rerun()
 
 
+# ==================================================
+# TAB 3: STUDY RUNNER
+# ==================================================
+
+with game_tab:
+
+    st.markdown("### 🎮 Study Runner")
+
+    st.caption(
+        "Turn your study material into an interactive learning game."
+    )
+
+    if not st.session_state.questions:
+
+        st.markdown("""
+        <div class="panel">
+            <h3>🏃 Ready to run?</h3>
+            <p style="color:#94A3B8">
+                Generate a quiz from your notes first.
+                Your questions will power the game.
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
+        st.info(
+            "Go to CREATE QUIZ, upload your notes and generate a quiz "
+            "to unlock Study Runner."
+        )
+
+    else:
+
+        st.markdown(
+            f"**{len(st.session_state.questions)} learning questions loaded.**"
+        )
+
+        render_study_runner(
+            st.session_state.questions
+        )
+
+
+# --------------------------------------------------
 # FOOTER
+# --------------------------------------------------
+
 st.markdown("---")
+
 st.markdown(
     "<p style='text-align:center;color:#64748B;font-size:11px'>"
     "CRAM.EXE · BUILT TO MAKE LEARNING SMARTER"

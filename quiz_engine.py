@@ -9,7 +9,7 @@ MODEL = "gemini-3.5-flash-lite"
 
 
 # ==========================================
-# GEMINI CLIENT
+# GEMINI CLIENT WITH RETRY SUPPORT
 # ==========================================
 
 @st.cache_resource
@@ -25,9 +25,23 @@ def get_client():
             "Streamlit Cloud → Settings → Secrets."
         )
 
+    retry_options = types.HttpRetryOptions(
+        attempts=6,
+        initial_delay=2.0,
+        max_delay=30.0,
+        exp_base=2,
+        jitter=1.0,
+        http_status_codes=[
+            408, 429, 500, 502, 503, 504, 529
+        ]
+    )
+
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=120000)
+        http_options=types.HttpOptions(
+            timeout=120000,
+            retry_options=retry_options
+        )
     )
 
 
@@ -44,6 +58,13 @@ def generate(prompt):
         return response.text.strip()
 
     except Exception as e:
+        if "503" in str(e) or "UNAVAILABLE" in str(e):
+            raise RuntimeError(
+                "Gemini is temporarily overloaded. "
+                "Automatic retries were attempted. "
+                "Please try again shortly."
+            ) from e
+
         raise RuntimeError(f"Gemini API error: {e}") from e
 
 
@@ -68,6 +89,13 @@ def generate_json(prompt):
         ) from e
 
     except Exception as e:
+        if "503" in str(e) or "UNAVAILABLE" in str(e):
+            raise RuntimeError(
+                "Gemini is temporarily overloaded. "
+                "Automatic retries were attempted. "
+                "Please try again shortly."
+            ) from e
+
         raise RuntimeError(f"Gemini API error: {e}") from e
 
 
@@ -106,7 +134,9 @@ def extract_notes(uploaded_file):
                 "utf-8", errors="replace"
             )
 
-        elif file_name.endswith((".png", ".jpg", ".jpeg", ".webp")):
+        elif file_name.endswith(
+            (".png", ".jpg", ".jpeg", ".webp")
+        ):
             response = get_client().models.generate_content(
                 model=MODEL,
                 contents=[
@@ -146,22 +176,22 @@ def make_questions(notes, count=10, difficulty="Medium"):
     prompt = f"""
 You are an expert academic examiner.
 
-Create exactly {count} multiple-choice questions based ONLY on
-the supplied study notes.
+Create exactly {count} multiple-choice questions based ONLY
+on the supplied study notes.
 
 Difficulty: {difficulty}
 
 Requirements:
 - Four options per question.
 - Exactly one correct answer.
-- Questions must test understanding.
+- Test understanding, not just memorization.
 - Avoid duplicate questions.
 - Include a short explanation.
 - Assign every question a specific topic or concept.
-- The topic must be a short label suitable for display in a quiz UI.
+- Keep topic labels short and suitable for a quiz UI.
 - Do not introduce information absent from the notes.
 
-Return ONLY valid JSON in this exact format:
+Return ONLY valid JSON in this format:
 
 {{
   "questions": [
@@ -206,19 +236,20 @@ STUDY NOTES:
         ):
             continue
 
-        # Ensure every question has a topic.
         if not q.get("topic"):
             q["topic"] = "General Concepts"
 
-        # Ensure every question has an explanation.
         if not q.get("explanation"):
-            q["explanation"] = "Review your study notes for this concept."
+            q["explanation"] = (
+                "Review your study notes for this concept."
+            )
 
         validated_questions.append(q)
 
     if not validated_questions:
         raise RuntimeError(
-            "Gemini generated questions in an invalid format. Please try again."
+            "Gemini generated questions in an invalid format. "
+            "Please try again."
         )
 
     return validated_questions[:count]
@@ -268,7 +299,9 @@ NOTES:
     ]
 
     if not valid_cards:
-        raise RuntimeError("Flashcards were generated in an invalid format.")
+        raise RuntimeError(
+            "Flashcards were generated in an invalid format."
+        )
 
     return valid_cards[:count]
 
@@ -323,18 +356,23 @@ def score(questions, user_answers):
 
         results.append({
             "question": question["question"],
-            "topic": question.get("topic", "General Concepts"),
+            "topic": question.get(
+                "topic", "General Concepts"
+            ),
             "selected": selected,
             "correct_answer": answer,
             "is_correct": is_correct,
-            "explanation": question.get("explanation", ""),
+            "explanation": question.get(
+                "explanation", ""
+            ),
             "options": question["options"]
         })
 
     total = len(questions)
-    percentage = round(
-        (correct / total) * 100, 1
-    ) if total else 0
+    percentage = (
+        round((correct / total) * 100, 1)
+        if total else 0
+    )
 
     return {
         "correct": correct,

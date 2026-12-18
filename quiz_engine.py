@@ -1,3 +1,4 @@
+
 import io
 import json
 import re
@@ -13,7 +14,7 @@ def ai():
     key = st.secrets.get("GEMINI_API_KEY", "")
     if not key:
         raise RuntimeError(
-            "Add GEMINI_API_KEY in Streamlit app Settings → Secrets."
+            "Add GEMINI_API_KEY in Streamlit Settings → Secrets."
         )
     return genai.Client(api_key=key)
 
@@ -37,6 +38,7 @@ def parse_json(raw):
 
 def extract_notes(upload):
     data = upload.getvalue()
+    client = ai()
 
     if upload.name.lower().endswith(".pdf"):
         text = "\n".join(
@@ -54,7 +56,7 @@ def extract_notes(upload):
 
     image = Image.open(io.BytesIO(data))
 
-    response = ai().models.generate_content(
+    response = client.models.generate_content(
         model=MODEL,
         contents=[
             "Extract all readable study notes. "
@@ -67,10 +69,12 @@ def extract_notes(upload):
 
 
 def make_questions(notes, number):
+    client = ai()
+
     prompt = f"""
 Create exactly {number} multiple-choice questions using ONLY these notes.
 
-Return JSON in this format:
+Return JSON:
 {{
   "questions": [
     {{
@@ -86,14 +90,14 @@ Return JSON in this format:
 Rules:
 - Exactly four distinct options per question.
 - Exactly one correct answer.
-- The answer must exactly match one option.
+- Answer must exactly match one option.
 - Avoid ambiguous questions.
 
 NOTES:
 {notes[:16000]}
 """
 
-    response = ai().models.generate_content(
+    response = client.models.generate_content(
         model=MODEL,
         contents=prompt,
         config={"response_mime_type": "application/json"}
@@ -104,11 +108,8 @@ NOTES:
 
     for question in data.get("questions", []):
         required = (
-            "topic",
-            "question",
-            "options",
-            "answer",
-            "explanation"
+            "topic", "question", "options",
+            "answer", "explanation"
         )
 
         if not all(key in question for key in required):
@@ -202,6 +203,8 @@ def score(questions, answers):
 
 
 def make_report(result):
+    client = ai()
+
     summary = {
         key: {
             "accuracy": value["accuracy"],
@@ -215,21 +218,20 @@ def make_report(result):
     prompt = f"""
 Write a concise, student-friendly weak-point report.
 
-Use these actual quiz results:
+Actual quiz results:
 {json.dumps(summary)}
 
 Include:
 1. Priority topics to revise.
 2. Observed errors versus possible misconceptions.
 3. A practical 10-minute revision plan with minute allocations.
-4. Three self-check questions.
+4. Three self-check prompts.
 
-Important:
-- Topic conclusions are tentative when fewer than 3 questions tested that topic.
-- Do not claim that a student has mastered a topic based on a small sample.
+Topic conclusions are tentative when fewer than 3 questions
+tested that topic. Do not claim mastery based on a small sample.
 """
 
-    response = ai().models.generate_content(
+    response = client.models.generate_content(
         model=MODEL,
         contents=prompt
     )

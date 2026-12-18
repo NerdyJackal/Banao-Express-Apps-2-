@@ -1,28 +1,27 @@
 
+import io
 import json
 import streamlit as st
+
 from pypdf import PdfReader
 from google import genai
 from google.genai import types
 
+
 MODEL = "gemini-3.5-flash-lite"
 
 
-# ==========================================
-# GEMINI CLIENT WITH RETRY SUPPORT
-# ==========================================
+# -----------------------------------------------
+# GEMINI CLIENT
+# -----------------------------------------------
 
 @st.cache_resource
 def get_client():
-    try:
-        api_key = st.secrets.get("GEMINI_API_KEY", "")
-    except Exception:
-        api_key = ""
+    api_key = st.secrets.get("GEMINI_API_KEY")
 
     if not api_key:
-        raise RuntimeError(
-            "GEMINI_API_KEY is missing. Add it in "
-            "Streamlit Cloud → Settings → Secrets."
+        raise ValueError(
+            "GEMINI_API_KEY is missing from Streamlit secrets."
         )
 
     retry_options = types.HttpRetryOptions(
@@ -31,9 +30,7 @@ def get_client():
         max_delay=30.0,
         exp_base=2,
         jitter=1.0,
-        http_status_codes=[
-            408, 429, 500, 502, 503, 504, 529
-        ]
+        http_status_codes=[408, 429, 500, 502, 503, 504, 529]
     )
 
     return genai.Client(
@@ -45,73 +42,90 @@ def get_client():
     )
 
 
+# -----------------------------------------------
+# GEMINI GENERATION
+# -----------------------------------------------
+
 def generate(prompt):
     try:
-        response = get_client().models.generate_content(
+        client = get_client()
+
+        response = client.models.generate_content(
             model=MODEL,
             contents=prompt
         )
 
         if not response.text:
-            raise RuntimeError("Gemini returned an empty response.")
+            raise ValueError("Gemini returned an empty response.")
 
         return response.text.strip()
 
     except Exception as e:
-        if "503" in str(e) or "UNAVAILABLE" in str(e):
+        error = str(e)
+
+        if "503" in error or "UNAVAILABLE" in error:
             raise RuntimeError(
                 "Gemini is temporarily overloaded. "
-                "Automatic retries were attempted. "
-                "Please try again shortly."
+                "Automatic retries were attempted. Please try again shortly."
             ) from e
 
-        raise RuntimeError(f"Gemini API error: {e}") from e
+        if "429" in error or "RESOURCE_EXHAUSTED" in error:
+            raise RuntimeError(
+                "Gemini API quota or rate limit reached. "
+                "Please try again later."
+            ) from e
+
+        raise RuntimeError(f"Gemini API error: {error}") from e
 
 
 def generate_json(prompt):
+    raw = generate(prompt)
+
+    raw = raw.replace("```json", "").replace("```", "").strip()
+
     try:
-        response = get_client().models.generate_content(
-            model=MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json"
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        start = raw.find("{")
+        end = raw.rfind("}")
+
+        if start == -1 or end == -1:
+            raise ValueError(
+                "Gemini did not return valid JSON. Please try again."
             )
-        )
 
-        if not response.text:
-            raise RuntimeError("Gemini returned an empty response.")
-
-        return json.loads(response.text)
-
-    except json.JSONDecodeError as e:
-        raise RuntimeError(
-            "Gemini returned invalid JSON. Please try again."
-        ) from e
-
-    except Exception as e:
-        if "503" in str(e) or "UNAVAILABLE" in str(e):
-            raise RuntimeError(
-                "Gemini is temporarily overloaded. "
-                "Automatic retries were attempted. "
-                "Please try again shortly."
+        try:
+            return json.loads(raw[start:end + 1])
+        except json.JSONDecodeError as e:
+            raise ValueError(
+                "Gemini returned malformed JSON. Please generate again."
             ) from e
 
-        raise RuntimeError(f"Gemini API error: {e}") from e
 
-
-# ==========================================
-# TEXT EXTRACTION
-# ==========================================
+# -----------------------------------------------
+# FILE EXTRACTION
+# -----------------------------------------------
 
 def extract_notes(uploaded_file):
     if uploaded_file is None:
         raise ValueError("Please upload a file first.")
 
-    file_name = uploaded_file.name.lower()
+    filename = uploaded_file.name.lower()
+    file_bytes = uploaded_file.getvalue()
 
-    try:
-        if file_name.endswith(".pdf"):
-            reader = PdfReader(uploaded_file)
+    if not file_bytes:
+        raise ValueError("The uploaded file is empty.")
+
+    # PDF
+    if filename.endswith(".pdf"):
+        try:
+            reader = PdfReader(io.BytesIO(file_bytes))
+
+            if reader.is_encrypted:
+                raise ValueError(
+                    "This PDF is password protected."
+                )
+
             pages = []
 
             for page in reader.pages:
@@ -124,151 +138,203 @@ def extract_notes(uploaded_file):
             if not extracted.strip():
                 raise ValueError(
                     "No readable text found in this PDF. "
-                    "It may be scanned or image-based."
+                    "It may contain scanned pages."
                 )
 
-            return extracted
+            return extracted[:30000]
 
-        elif file_name.endswith((".txt", ".md")):
-            return uploaded_file.getvalue().decode(
+        except ValueError:
+            raise
+        except Exception as e:
+            raise ValueError(
+                f"Could not read PDF: {e}"
+            ) from e
+
+    # TXT / Markdown
+    if filename.endswith((".txt", ".md")):
+        try:
+            return file_bytes.decode("utf-8")[:30000]
+        except UnicodeDecodeError:
+            return file_bytes.decode(
                 "utf-8", errors="replace"
-            )
+            )[:30000]
 
-        elif file_name.endswith(
-            (".png", ".jpg", ".jpeg", ".webp")
-        ):
-            response = get_client().models.generate_content(
+    # Images
+    if filename.endswith((".png", ".jpg", ".jpeg", ".webp")):
+        try:
+            mime_type = {
+                ".png": "image/png",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".webp": "image/webp"
+            }
+
+            extension = "." + filename.rsplit(".", 1)[-1]
+
+            client = get_client()
+
+            response = client.models.generate_content(
                 model=MODEL,
                 contents=[
                     types.Part.from_bytes(
-                        data=uploaded_file.getvalue(),
-                        mime_type=uploaded_file.type
+                        data=file_bytes,
+                        mime_type=mime_type[extension]
                     ),
-                    (
-                        "Extract all educational information from this image. "
-                        "Preserve headings, definitions, formulas, examples, "
-                        "and important details. Return clean structured text."
-                    )
+                    "Extract all educational text from this image. "
+                    "Preserve equations, headings, definitions, "
+                    "and important labels. Do not invent missing text."
                 ]
             )
 
             if not response.text:
-                raise RuntimeError(
-                    "No text could be extracted from the image."
-                )
+                raise ValueError("No text could be extracted.")
 
-            return response.text.strip()
+            return response.text.strip()[:30000]
 
-        else:
+        except Exception as e:
             raise ValueError(
-                "Unsupported format. Upload PDF, TXT, MD, PNG, JPG, JPEG, or WEBP."
-            )
+                f"Could not extract image text: {e}"
+            ) from e
 
-    except Exception as e:
-        raise RuntimeError(f"File extraction failed: {e}") from e
+    raise ValueError(
+        "Unsupported file type. Upload PDF, TXT, MD, PNG, JPG or WEBP."
+    )
 
 
-# ==========================================
+# -----------------------------------------------
 # QUESTION GENERATION
-# ==========================================
+# -----------------------------------------------
 
-def make_questions(notes, count=10, difficulty="Medium"):
+def make_questions(notes, num_questions=10, difficulty="Medium"):
+    if not notes or not notes.strip():
+        raise ValueError("No study material was provided.")
+
+    num_questions = max(1, min(int(num_questions), 30))
+
     prompt = f"""
 You are an expert academic examiner.
 
-Create exactly {count} multiple-choice questions based ONLY
-on the supplied study notes.
+Create exactly {num_questions} high-quality multiple-choice
+questions from the supplied study material.
 
 Difficulty: {difficulty}
 
-Requirements:
-- Four options per question.
-- Exactly one correct answer.
-- Test understanding, not just memorization.
-- Avoid duplicate questions.
-- Include a short explanation.
-- Assign every question a specific topic or concept.
-- Keep topic labels short and suitable for a quiz UI.
-- Do not introduce information absent from the notes.
+STRICT RULES:
+1. Use only information supported by the notes.
+2. Every question must have exactly four options.
+3. Exactly one option must be correct.
+4. Avoid duplicate questions.
+5. Include conceptual and application-based questions.
+6. Make incorrect options plausible.
+7. Include a clear explanation.
+8. Identify the topic tested by each question.
+9. The answer must be a zero-based integer:
+   0 = first option
+   1 = second option
+   2 = third option
+   3 = fourth option.
 
-Return ONLY valid JSON in this format:
+Return ONLY valid JSON in this exact structure:
 
 {{
   "questions": [
     {{
       "question": "Question text",
-      "topic": "Specific chapter or concept",
+      "topic": "Topic name",
       "options": [
-        "Option A",
-        "Option B",
-        "Option C",
-        "Option D"
+        "Option 1",
+        "Option 2",
+        "Option 3",
+        "Option 4"
       ],
       "answer": 0,
-      "explanation": "Explanation"
+      "explanation": "Explanation of the correct answer."
     }}
   ]
 }}
 
-The answer must be the zero-based index of the correct option.
-
-STUDY NOTES:
+STUDY MATERIAL:
 {notes[:30000]}
 """
 
-    result = generate_json(prompt)
-    questions = result.get("questions", [])
+    data = generate_json(prompt)
 
-    if not isinstance(questions, list) or not questions:
-        raise RuntimeError("No questions were generated.")
+    questions = data.get("questions", [])
 
-    validated_questions = []
+    if not isinstance(questions, list):
+        raise ValueError("Gemini returned an invalid question list.")
+
+    valid_questions = []
 
     for q in questions:
         if not isinstance(q, dict):
             continue
 
-        if (
-            not q.get("question")
-            or not isinstance(q.get("options"), list)
-            or len(q["options"]) != 4
-            or q.get("answer") not in [0, 1, 2, 3]
-        ):
+        question = q.get("question")
+        options = q.get("options")
+        answer = q.get("answer")
+
+        if not question or not isinstance(options, list):
             continue
 
-        if not q.get("topic"):
-            q["topic"] = "General Concepts"
+        if len(options) != 4:
+            continue
 
-        if not q.get("explanation"):
-            q["explanation"] = (
-                "Review your study notes for this concept."
+        if not all(isinstance(option, str) and option.strip()
+                   for option in options):
+            continue
+
+        if isinstance(answer, str):
+            if answer in options:
+                answer = options.index(answer)
+            else:
+                try:
+                    answer = int(answer)
+                except ValueError:
+                    continue
+
+        if not isinstance(answer, int) or answer not in range(4):
+            continue
+
+        valid_questions.append({
+            "question": question.strip(),
+            "topic": str(q.get("topic") or "General Concepts"),
+            "options": options,
+            "answer": answer,
+            "explanation": str(
+                q.get("explanation") or
+                "Review the relevant concept in your notes."
             )
+        })
 
-        validated_questions.append(q)
-
-    if not validated_questions:
-        raise RuntimeError(
-            "Gemini generated questions in an invalid format. "
-            "Please try again."
+    if not valid_questions:
+        raise ValueError(
+            "Gemini could not generate valid questions. "
+            "Try again or upload clearer study material."
         )
 
-    return validated_questions[:count]
+    return valid_questions
 
 
-# ==========================================
+# -----------------------------------------------
 # FLASHCARD GENERATION
-# ==========================================
+# -----------------------------------------------
 
-def make_flashcards(notes, count=12):
+def make_flashcards(notes, num_cards=10):
+    if not notes or not notes.strip():
+        raise ValueError("No study material was provided.")
+
+    num_cards = max(1, min(int(num_cards), 30))
+
     prompt = f"""
-Create exactly {count} useful study flashcards from these notes.
+Create exactly {num_cards} useful educational flashcards
+from these notes.
 
-Requirements:
-- Front: a clear question or key term.
-- Back: a concise but accurate explanation.
-- Cover important concepts, definitions, formulas, and facts.
-- Avoid repetition.
-- Use only the supplied notes.
+Rules:
+- Focus on important definitions, concepts, formulas and facts.
+- Keep questions concise.
+- Keep answers accurate and understandable.
+- Do not invent information.
 
 Return ONLY valid JSON:
 
@@ -276,7 +342,8 @@ Return ONLY valid JSON:
   "flashcards": [
     {{
       "front": "Question or term",
-      "back": "Answer or explanation"
+      "back": "Answer or explanation",
+      "topic": "Topic name"
     }}
   ]
 }}
@@ -285,154 +352,214 @@ NOTES:
 {notes[:30000]}
 """
 
-    result = generate_json(prompt)
-    cards = result.get("flashcards", [])
+    data = generate_json(prompt)
+    cards = data.get("flashcards", [])
 
-    if not isinstance(cards, list) or not cards:
-        raise RuntimeError("No flashcards were generated.")
+    if not isinstance(cards, list):
+        raise ValueError("Invalid flashcard response.")
 
-    valid_cards = [
-        card for card in cards
-        if isinstance(card, dict)
-        and card.get("front")
-        and card.get("back")
-    ]
+    valid_cards = []
+
+    for card in cards:
+        if not isinstance(card, dict):
+            continue
+
+        front = card.get("front")
+        back = card.get("back")
+
+        if not front or not back:
+            continue
+
+        valid_cards.append({
+            "front": str(front),
+            "back": str(back),
+            "topic": str(card.get("topic") or "General Concepts")
+        })
 
     if not valid_cards:
-        raise RuntimeError(
-            "Flashcards were generated in an invalid format."
-        )
+        raise ValueError("No valid flashcards were generated.")
 
-    return valid_cards[:count]
+    return valid_cards
 
 
-# ==========================================
+# -----------------------------------------------
 # ASK YOUR NOTES
-# ==========================================
+# -----------------------------------------------
 
 def answer_from_notes(notes, question):
+    if not notes or not notes.strip():
+        raise ValueError("No study material is available.")
+
+    if not question or not question.strip():
+        raise ValueError("Enter a question first.")
+
     prompt = f"""
 You are a study assistant.
 
 Answer the student's question using ONLY the supplied notes.
 
 Rules:
-- Be clear and accurate.
+- Be accurate and educational.
 - Explain difficult concepts simply.
-- Use headings or bullet points when useful.
-- If the answer is not present in the notes, say so.
-- Do not invent facts.
+- Use examples where useful.
+- If the answer is not in the notes, explicitly say so.
+- Never invent facts or pretend something is in the notes.
 
 STUDY NOTES:
 {notes[:30000]}
 
 STUDENT QUESTION:
 {question}
+
+Provide a clear, structured answer.
 """
 
     return generate(prompt)
 
 
-# ==========================================
-# SCORING
-# ==========================================
+# -----------------------------------------------
+# QUIZ SCORING
+# -----------------------------------------------
 
-def score(questions, user_answers):
+def score(questions, answers):
     correct = 0
-    results = []
+    total = len(questions)
+    details = []
+    topic_stats = {}
 
-    for i, question in enumerate(questions):
-        selected = (
-            user_answers[i]
-            if i < len(user_answers)
-            else None
+    for i, q in enumerate(questions):
+        topic = q.get("topic", "General Concepts")
+        options = q.get("options", [])
+
+        correct_answer = q.get(
+            "answer",
+            q.get("correct_answer", q.get("correct", 0))
         )
 
-        answer = question["answer"]
-        is_correct = selected == answer
+        if isinstance(answers, dict):
+            selected = answers.get(i, answers.get(str(i)))
+        elif isinstance(answers, list) and i < len(answers):
+            selected = answers[i]
+        else:
+            selected = None
+
+        # Normalize the correct answer
+        if isinstance(correct_answer, str):
+            if correct_answer in options:
+                correct_index = options.index(correct_answer)
+            else:
+                try:
+                    correct_index = int(correct_answer)
+                except (ValueError, TypeError):
+                    correct_index = -1
+        elif isinstance(correct_answer, int):
+            correct_index = correct_answer
+        else:
+            correct_index = -1
+
+        # Normalize the selected answer
+        if isinstance(selected, str):
+            if selected in options:
+                selected_index = options.index(selected)
+            else:
+                try:
+                    selected_index = int(selected)
+                except (ValueError, TypeError):
+                    selected_index = -1
+        elif isinstance(selected, int):
+            selected_index = selected
+        else:
+            selected_index = -1
+
+        is_correct = selected_index == correct_index
 
         if is_correct:
             correct += 1
 
-        results.append({
-            "question": question["question"],
-            "topic": question.get(
-                "topic", "General Concepts"
-            ),
-            "selected": selected,
-            "correct_answer": answer,
-            "is_correct": is_correct,
-            "explanation": question.get(
-                "explanation", ""
-            ),
-            "options": question["options"]
-        })
-
-    total = len(questions)
-    percentage = (
-        round((correct / total) * 100, 1)
-        if total else 0
-    )
-
-    return {
-        "correct": correct,
-        "total": total,
-        "percentage": percentage,
-        "results": results
-    }
-
-
-# ==========================================
-# PERFORMANCE REPORT
-# ==========================================
-
-def make_report(questions, user_answers):
-    result = score(questions, user_answers)
-
-    weak_topics = {}
-
-    for item in result["results"]:
-        topic = item["topic"]
-
-        if topic not in weak_topics:
-            weak_topics[topic] = {
+        if topic not in topic_stats:
+            topic_stats[topic] = {
                 "correct": 0,
                 "total": 0
             }
 
-        weak_topics[topic]["total"] += 1
+        topic_stats[topic]["total"] += 1
 
-        if item["is_correct"]:
-            weak_topics[topic]["correct"] += 1
+        if is_correct:
+            topic_stats[topic]["correct"] += 1
 
-    prompt = f"""
-Analyze this student's quiz performance.
+        details.append({
+            "question": q.get("question", ""),
+            "topic": topic,
+            "selected": selected,
+            "correct_answer": correct_answer,
+            "is_correct": is_correct,
+            "explanation": q.get("explanation", "")
+        })
 
-Identify:
-1. Weak topics that need revision.
-2. Strong topics.
-3. Three practical study recommendations.
-4. A short performance summary.
-
-Be specific and constructive.
-
-QUIZ RESULTS:
-{json.dumps(result, ensure_ascii=False)}
-
-TOPIC PERFORMANCE:
-{json.dumps(weak_topics, ensure_ascii=False)}
-"""
-
-    try:
-        report = generate(prompt)
-    except Exception:
-        report = (
-            f"Your score is {result['percentage']}%. "
-            "Review the questions you missed and revise those concepts."
-        )
+    accuracy = round((correct / total) * 100) if total else 0
 
     return {
-        **result,
+        "correct": correct,
+        "total": total,
+        "accuracy": accuracy,
+        "topics": topic_stats,
+        "details": details
+    }
+
+
+# -----------------------------------------------
+# PERFORMANCE REPORT
+# -----------------------------------------------
+
+def make_report(result):
+    if not isinstance(result, dict):
+        raise ValueError("Invalid quiz result.")
+
+    correct = result.get("correct", 0)
+    total = result.get("total", 0)
+    accuracy = result.get(
+        "accuracy",
+        round((correct / total) * 100) if total else 0
+    )
+
+    topics = result.get("topics", {})
+
+    weak_topics = []
+    strong_topics = []
+
+    for topic, stats in topics.items():
+        topic_correct = stats.get("correct", 0)
+        topic_total = stats.get("total", 0)
+
+        if topic_total == 0:
+            continue
+
+        topic_accuracy = round(
+            (topic_correct / topic_total) * 100
+        )
+
+        entry = {
+            "topic": topic,
+            "correct": topic_correct,
+            "total": topic_total,
+            "accuracy": topic_accuracy
+        }
+
+        if topic_accuracy < 60:
+            weak_topics.append(entry)
+        else:
+            strong_topics.append(entry)
+
+    return {
+        "correct": correct,
+        "total": total,
+        "accuracy": accuracy,
         "weak_topics": weak_topics,
-        "report": report
+        "strong_topics": strong_topics,
+        "topics": topics,
+        "recommendation": (
+            "Revise your weakest topics and attempt another quiz."
+            if weak_topics else
+            "Good performance. Continue practising to maintain mastery."
+        )
     }

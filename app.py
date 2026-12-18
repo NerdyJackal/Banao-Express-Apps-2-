@@ -1,664 +1,793 @@
 
 import streamlit as st
+from datetime import datetime
 
 from quiz_engine import (
     extract_notes,
     make_questions,
     score,
-    make_report
+    make_report,
+    make_flashcards,
+    answer_from_notes
 )
 from study_runner import render_study_runner
 
-
-# --------------------------------------------------
-# PAGE CONFIG
-# --------------------------------------------------
-
 st.set_page_config(
-    page_title="Cram.exe | AI Study Companion",
+    page_title="Cram.exe 2.0",
     page_icon="🧠",
     layout="wide"
 )
 
-
-# --------------------------------------------------
-# CUSTOM DESIGN
-# --------------------------------------------------
-
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 :root {
-    --bg: #080D19;
-    --panel: #111A2C;
-    --panel2: #17233A;
-    --border: #273650;
-    --purple: #A78BFA;
-    --cyan: #67E8F9;
-    --text: #F1F5F9;
-    --muted: #94A3B8;
+    --bg:#080d19;
+    --panel:#111a2c;
+    --line:#293750;
+    --purple:#a78bfa;
+    --cyan:#67e8f9;
+    --muted:#9aa9c1;
 }
 
 .stApp {
     background:
-      radial-gradient(ellipse at 15% 0%, #30205A55, transparent 38%),
-      radial-gradient(ellipse at 90% 15%, #164E6350, transparent 35%),
-      var(--bg);
-    color: var(--text);
-    font-family: 'DM Sans', sans-serif;
+    radial-gradient(ellipse at 12% 0%,#38265b55,transparent 38%),
+    radial-gradient(ellipse at 90% 12%,#164e6350,transparent 35%),
+    var(--bg);
+    color:#f1f5f9;
+    font-family:'DM Sans',sans-serif;
 }
 
-html, body, [class*="css"] {
-    font-family: 'DM Sans', sans-serif;
+html,body,[class*="css"] {
+    font-family:'DM Sans',sans-serif;
 }
 
 .block-container {
-    max-width: 1120px;
-    padding-top: 2.2rem;
-    padding-bottom: 4rem;
+    max-width:1180px;
+    padding-top:1.7rem;
+    padding-bottom:4rem;
 }
 
 [data-testid="stSidebar"] {
-    background: #0D1526;
-    border-right: 1px solid var(--border);
+    background:#0c1425;
+    border-right:1px solid var(--line);
 }
 
-[data-testid="stSidebar"] * {
-    color: var(--text);
-}
-
-h1, h2, h3 {
-    font-family: 'Space Grotesk', sans-serif !important;
-    letter-spacing: -0.7px;
+h1,h2,h3 {
+    font-family:'Space Grotesk',sans-serif;
 }
 
 .hero {
-    padding: 30px;
-    border: 1px solid #394568;
-    border-radius: 22px;
-    background: linear-gradient(125deg, #1B2340, #142D42 65%, #242044);
-    margin: 12px 0 26px 0;
-    animation: enter .65s ease-out;
-    position: relative;
-    overflow: hidden;
-}
-
-.hero:after {
-    content: "";
-    position: absolute;
-    width: 230px;
-    height: 230px;
-    right: -90px;
-    top: -110px;
-    background: #A78BFA22;
-    border-radius: 50%;
-    filter: blur(5px);
-}
-
-.eyebrow {
-    color: #C4B5FD;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 2px;
+    padding:30px;
+    border:1px solid #394568;
+    border-radius:22px;
+    background:linear-gradient(125deg,#1b2340,#142d42 65%,#242044);
+    margin:8px 0 22px;
 }
 
 .hero h1 {
-    color: white;
-    font-size: clamp(30px, 5vw, 48px);
-    margin: 12px 0 8px 0;
+    font-size:clamp(30px,5vw,48px);
+    color:white;
+    margin:8px 0;
 }
 
 .hero p {
-    color: #C1CBE0;
-    font-size: 15px;
+    color:#c1cbe0;
+    max-width:680px;
+}
+
+.eyebrow,.kicker {
+    font-size:11px;
+    font-weight:800;
+    letter-spacing:1.7px;
+    color:#c4b5fd;
 }
 
 .panel {
-    background: linear-gradient(145deg, #141F34, #10192B);
-    border: 1px solid var(--border);
-    border-radius: 17px;
-    padding: 20px;
-    animation: enter .5s ease-out;
+    background:linear-gradient(145deg,#141f34,#10192b);
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:19px;
 }
 
-.metric-card {
-    background: #141F34;
-    border: 1px solid var(--border);
-    border-radius: 15px;
-    padding: 17px;
+.small-muted {
+    color:var(--muted);
+    font-size:13px;
 }
 
-.metric-label {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 600;
+.stButton>button,
+.stFormSubmitButton>button {
+    background:linear-gradient(110deg,#8b5cf6,#6366f1);
+    color:white;
+    border:0;
+    border-radius:10px;
+    font-weight:700;
+    min-height:42px;
 }
 
-.metric-value {
-    color: white;
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: 30px;
-    font-weight: 700;
-    margin-top: 5px;
+.stButton>button:hover,
+.stFormSubmitButton>button:hover {
+    color:white;
+    transform:translateY(-1px);
+    box-shadow:0 6px 20px #8b5cf644;
 }
 
-.section-label {
-    color: #C4B5FD;
-    font-size: 11px;
-    letter-spacing: 1.5px;
-    font-weight: 800;
-    margin-bottom: 8px;
+.stTextArea textarea,
+.stTextInput input {
+    background:#111b2d!important;
+    color:white!important;
+    border:1px solid #34445f!important;
+    border-radius:10px!important;
 }
 
-div[data-testid="stFileUploader"] {
-    background: #131E32;
-    border: 1px dashed #64748B;
-    border-radius: 15px;
-    padding: 14px;
-}
-
-.stTextArea textarea {
-    background: #111B2D !important;
-    color: white !important;
-    border: 1px solid #34445F !important;
-    border-radius: 12px !important;
-}
-
-.stButton > button,
-.stFormSubmitButton > button {
-    background: linear-gradient(110deg, #8B5CF6, #6366F1);
-    color: white;
-    border: 0;
-    border-radius: 11px;
-    padding: 10px 17px;
-    font-weight: 700;
-    transition: .2s ease;
-}
-
-.stButton > button:hover,
-.stFormSubmitButton > button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 7px 25px #8B5CF655;
-    color: white;
+[data-testid="stFileUploader"] {
+    background:#131e32;
+    border:1px dashed #64748b;
+    border-radius:14px;
+    padding:12px;
 }
 
 .stTabs [data-baseweb="tab-list"] {
-    background: #111A2C;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 5px;
-    gap: 5px;
-}
-
-.stTabs [data-baseweb="tab"] {
-    border-radius: 9px;
-    color: #AEBBD0;
+    background:#111a2c;
+    border:1px solid var(--line);
+    border-radius:12px;
+    padding:5px;
 }
 
 .stTabs [aria-selected="true"] {
-    background: #283554 !important;
-    color: white !important;
-}
-
-.stRadio label {
-    background: #131E32;
-    border: 1px solid #2D3D57;
-    border-radius: 10px;
-    padding: 9px 12px;
-    margin: 4px 0;
-    transition: .2s ease;
-}
-
-.stRadio label:hover {
-    border-color: #A78BFA;
-}
-
-div[data-testid="stProgressBar"] > div > div {
-    background: linear-gradient(90deg, #8B5CF6, #67E8F9);
+    background:#283554!important;
+    color:white!important;
 }
 
 div[data-testid="stMetric"] {
-    background: #141F34;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 15px;
+    background:#141f34;
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:13px;
 }
 
-div[data-testid="stMetricValue"] {
-    color: white;
+div[data-testid="stProgressBar"]>div>div {
+    background:linear-gradient(90deg,#8b5cf6,#67e8f9);
 }
 
 hr {
-    border-color: #273650;
+    border-color:#293750;
 }
 
-@keyframes enter {
-    from {
-        opacity: 0;
-        transform: translateY(12px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@media (max-width: 640px) {
+@media(max-width:640px) {
     .block-container {
-        padding: 1rem 1rem 3rem 1rem;
+        padding:1rem .8rem 3rem;
     }
-
     .hero {
-        padding: 22px;
+        padding:21px;
     }
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-# --------------------------------------------------
 # SESSION STATE
-# --------------------------------------------------
 
-defaults = {
+DEFAULTS = {
+    "notes": "",
+    "source_name": "",
     "questions": [],
     "answers": {},
     "submitted": False,
-    "report": ""
+    "report": "",
+    "flashcards": [],
+    "card_index": 0,
+    "history": [],
+    "xp": 0,
+    "completed_sessions": 0,
+    "last_answer": "",
+    "exam_index": 0,
+    "exam_answers": {},
+    "exam_done": False
 }
 
-for key, value in defaults.items():
+for key, value in DEFAULTS.items():
     if key not in st.session_state:
         st.session_state[key] = value
 
 
-# --------------------------------------------------
+def reset_quiz():
+    st.session_state.questions = []
+    st.session_state.answers = {}
+    st.session_state.submitted = False
+    st.session_state.report = ""
+    st.session_state.flashcards = []
+    st.session_state.card_index = 0
+
+
+def metric_row():
+    a,b,c,d = st.columns(4)
+
+    a.metric("XP", st.session_state.xp)
+    b.metric("Sessions", st.session_state.completed_sessions)
+    c.metric("Questions", len(st.session_state.questions))
+
+    latest = (
+        st.session_state.history[-1]["accuracy"]
+        if st.session_state.history else 0
+    )
+
+    d.metric("Latest score", f"{latest}%")
+
+
 # SIDEBAR
-# --------------------------------------------------
 
 with st.sidebar:
     st.markdown("## 🧠 CRAM.EXE")
-    st.caption("AI STUDY COMPANION")
+    st.caption("VERSION 2.0 · AI STUDY SYSTEM")
     st.divider()
 
-    st.markdown("### ⚙️ Quiz settings")
-
-    count = st.slider(
-        "Number of questions",
-        5,
-        20,
-        10
+    page = st.radio(
+        "WORKSPACE",
+        [
+            "Dashboard",
+            "Create & Practice",
+            "Flashcards",
+            "Exam Simulator",
+            "Study Runner",
+            "Ask Your Notes",
+            "Progress"
+        ],
+        label_visibility="collapsed"
     )
 
     st.divider()
 
-    st.markdown("### Your workspace")
-    st.caption("Create quizzes from your own study material.")
+    count = st.slider(
+        "Quiz question count",
+        5,20,10
+    )
 
-    if st.button("↻ Reset session", use_container_width=True):
-        for key, value in defaults.items():
-            st.session_state[key] = value
-
+    if st.button("↻ Reset current session",use_container_width=True):
+        reset_quiz()
         st.rerun()
 
-    st.divider()
     st.caption("POWERED BY GEMINI AI")
 
 
-# --------------------------------------------------
 # HERO
-# --------------------------------------------------
 
 st.markdown("""
 <div class="hero">
-    <div class="eyebrow">YOUR PERSONAL AI STUDY SPACE</div>
-    <h1>Study smarter.<br>Not harder.</h1>
+    <div class="eyebrow">
+        YOUR PERSONAL AI STUDY SYSTEM · 2.0
+    </div>
+    <h1>Learn it. Test it.<br>Own it.</h1>
     <p>
-        Turn your notes into intelligent quizzes.
-        Discover weak spots. Improve with a targeted revision plan.
+        Turn your notes into quizzes, flashcards and focused revision.
+        Find weak areas before exam day.
     </p>
 </div>
-""", unsafe_allow_html=True)
+""",unsafe_allow_html=True)
 
 
-# --------------------------------------------------
-# NAVIGATION
-# --------------------------------------------------
+# DASHBOARD
 
-create_tab, quiz_tab, game_tab = st.tabs([
-    "✦ CREATE QUIZ",
-    "◈ TAKE QUIZ",
-    "🎮 STUDY RUNNER"
-])
+if page == "Dashboard":
+
+    st.subheader("Your study dashboard")
+
+    metric_row()
+
+    left,right = st.columns([1.35,1])
+
+    with left:
+        st.markdown("""
+        <div class="panel">
+            <div class="kicker">GET STARTED</div>
+            <h3>Build your next study session</h3>
+            <p class="small-muted">
+                Upload notes and generate intelligent practice material.
+            </p>
+        </div>
+        """,unsafe_allow_html=True)
+
+    with right:
+        material = (
+            st.session_state.source_name
+            if st.session_state.source_name
+            else "No notes loaded"
+        )
+
+        st.markdown(f"""
+        <div class="panel">
+            <div class="kicker">CURRENT MATERIAL</div>
+            <h3>📚 {material}</h3>
+            <p class="small-muted">
+                {len(st.session_state.notes):,} characters loaded
+            </p>
+        </div>
+        """,unsafe_allow_html=True)
+
+    st.markdown("### Your toolkit")
+
+    c1,c2,c3 = st.columns(3)
+
+    for col,icon,title,desc in [
+        (c1,"🎯","AI Quizzes","Practice and review mistakes."),
+        (c2,"🃏","Flashcards","Improve active recall."),
+        (c3,"🏃","Study Runner","Learn through gameplay.")
+    ]:
+        with col:
+            st.markdown(f"""
+            <div class="panel">
+                <h2>{icon}</h2>
+                <b>{title}</b>
+                <p class="small-muted">{desc}</p>
+            </div>
+            """,unsafe_allow_html=True)
+
+    if st.session_state.history:
+        st.markdown("### Recent performance")
+
+        for item in reversed(st.session_state.history[-5:]):
+            st.write(
+                f"**{item['date']}** · "
+                f"{item['accuracy']}% · "
+                f"{item['correct']}/{item['total']} correct"
+            )
 
 
-# ==================================================
-# TAB 1: CREATE QUIZ
-# ==================================================
+# CREATE AND PRACTICE
 
-with create_tab:
+elif page == "Create & Practice":
 
-    st.markdown("### Build your practice session")
-    st.caption("Upload your study material or paste your notes.")
+    st.subheader("Create a quiz from your notes")
 
     uploaded = st.file_uploader(
-        "Drop your notes here",
-        type=["pdf", "png", "jpg", "jpeg"],
-        help="Supported: PDF and images"
+        "Upload study material",
+        type=["pdf","png","jpg","jpeg"]
     )
 
     pasted = st.text_area(
-        "PASTE YOUR NOTES",
-        height=180,
-        placeholder="Paste your Physics, Chemistry or other study notes here..."
+        "Or paste your notes",
+        height=170,
+        placeholder="Paste your chapter or topic here..."
     )
 
     if uploaded:
-        st.success(f"✓ File ready: {uploaded.name}")
-
-    st.markdown("")
+        st.success(f"File ready: {uploaded.name}")
 
     if st.button(
-        "✦ Generate my quiz",
+        "✦ Analyse notes & generate quiz",
         type="primary",
         use_container_width=True
     ):
+
         try:
             if uploaded is None and not pasted.strip():
-                st.warning("Upload a file or paste your notes first.")
+                st.warning("Upload a file or paste notes first.")
 
             else:
-                with st.spinner(
-                    "✦ Gemini is analysing your study material..."
-                ):
+                with st.spinner("Gemini is analysing your material..."):
+
                     source = (
                         extract_notes(uploaded)
                         if uploaded
                         else pasted.strip()
                     )
 
-                    questions = make_questions(source, count)
+                    st.session_state.notes = source[:20000]
 
-                    if not questions:
-                        st.error(
-                            "No questions were generated. Try different notes."
-                        )
-                    else:
-                        st.session_state.questions = questions
-                        st.session_state.answers = {}
-                        st.session_state.submitted = False
-                        st.session_state.report = ""
+                    st.session_state.source_name = (
+                        uploaded.name if uploaded else "Pasted notes"
+                    )
 
-                        st.success(
-                            f"Your quiz is ready! "
-                            f"{len(questions)} questions generated."
-                        )
+                    qs = make_questions(
+                        st.session_state.notes,
+                        count
+                    )
+
+                    st.session_state.questions = qs
+                    st.session_state.answers = {}
+                    st.session_state.submitted = False
+                    st.session_state.report = ""
+                    st.session_state.flashcards = []
+
+                    st.success(
+                        f"{len(qs)} questions generated successfully."
+                    )
 
         except Exception as e:
-            st.error(f"Something went wrong: {e}")
-
-    st.markdown("---")
-
-    st.markdown("#### How it works")
-
-    c1, c2, c3 = st.columns(3)
-
-    with c1:
-        st.markdown("""
-        <div class="panel">
-        <div class="section-label">01 / UPLOAD</div>
-        <h3>📚 Your notes</h3>
-        <p style="color:#94A3B8;font-size:13px">
-        Add your study material.
-        </p>
-        </div>
-        """, unsafe_allow_html=True)
-
-    with c2:
-        st.markdown("""
-        <div class="panel">
-        <div class="section-label">02 / PRACTICE</div>
-        <h3>⚡ AI quiz</h3>
-        <p style="color:#94A3B8;font-size:13px">
-        Answer questions generated from your notes.
-        </p>
-        </div>
-        """, unsafe_allow_html=True)
-
-    with c3:
-        st.markdown("""
-        <div class="panel">
-        <div class="section-label">03 / IMPROVE</div>
-        <h3>🎯 Weak spots</h3>
-        <p style="color:#94A3B8;font-size:13px">
-        Get a targeted revision plan.
-        </p>
-        </div>
-        """, unsafe_allow_html=True)
-
-
-# ==================================================
-# TAB 2: TAKE QUIZ
-# ==================================================
-
-with quiz_tab:
+            st.error(f"Could not generate quiz: {e}")
 
     questions = st.session_state.questions
 
-    if not questions:
+    if questions:
 
-        st.markdown("""
-        <div class="panel">
-        <h3>🎯 Your quiz is waiting</h3>
-        <p style="color:#94A3B8">
-        Create a quiz first. Your questions will appear here.
-        </p>
-        </div>
-        """, unsafe_allow_html=True)
+        st.divider()
+        st.markdown(f"### Practice quiz · {len(questions)} questions")
 
-    elif not st.session_state.submitted:
+        if not st.session_state.submitted:
 
-        st.markdown("### Your practice session")
+            with st.form("practice_form"):
 
-        st.caption(
-            f"{len(questions)} questions · Choose one answer per question."
-        )
+                selected = {}
 
-        with st.form("quiz_form"):
+                for i,q in enumerate(questions):
 
-            selections = {}
+                    st.markdown(f"**{i+1:02d}. {q['question']}**")
+                    st.caption("TOPIC · " + q["topic"])
 
-            for i, question in enumerate(questions):
+                    selected[i] = st.radio(
+                        "Choose one",
+                        q["options"],
+                        key=f"practice_{i}",
+                        index=None,
+                        label_visibility="collapsed"
+                    )
 
-                st.markdown(
-                    f"**QUESTION {i + 1:02d} / {len(questions):02d}**"
+                    st.divider()
+
+                submitted = st.form_submit_button(
+                    "Submit answers →",
+                    type="primary",
+                    use_container_width=True
                 )
 
-                st.markdown(
-                    f"### {question['question']}"
-                )
+            if submitted:
+                st.session_state.answers = selected
+                st.session_state.submitted = True
+                st.rerun()
 
-                st.caption(f"TOPIC: {question['topic']}")
+        else:
 
-                selections[i] = st.radio(
-                    "Choose your answer",
-                    question["options"],
-                    key=f"quiz_answer_{i}",
-                    index=None,
-                    label_visibility="collapsed"
-                )
-
-                st.divider()
-
-            submit = st.form_submit_button(
-                "Submit my answers →",
-                type="primary",
-                use_container_width=True
+            result = score(
+                questions,
+                st.session_state.answers
             )
 
-        if submit:
-            st.session_state.answers = selections
-            st.session_state.submitted = True
-            st.rerun()
+            st.markdown("### Results")
+
+            a,b,c = st.columns(3)
+
+            a.metric("Score",f"{result['correct']}/{result['total']}")
+            b.metric("Accuracy",f"{result['accuracy']}%")
+            c.metric("Topics",len(result["topics"]))
+
+            st.progress(result["accuracy"]/100)
+
+            for topic,data in result["topics"].items():
+
+                st.write(
+                    f"**{topic}** · "
+                    f"{data['correct']}/{data['total']} · "
+                    f"{data['accuracy']}%"
+                )
+
+                st.progress(data["accuracy"]/100)
+
+            st.markdown("### Review your answers")
+
+            for i,d in enumerate(result["details"]):
+
+                with st.expander(
+                    f"{'✅' if d['correct'] else '❌'} "
+                    f"Question {i+1}: {d['question']}"
+                ):
+
+                    st.write("Your answer:",d["your_answer"] or "Not answered")
+                    st.write("Correct answer:",d["correct_answer"])
+                    st.caption(d["explanation"])
+
+            if st.button(
+                "Generate targeted revision report",
+                type="primary",
+                use_container_width=True
+            ):
+
+                try:
+                    with st.spinner("Finding your weak spots..."):
+                        st.session_state.report = make_report(result)
+
+                except Exception as e:
+                    st.error(str(e))
+
+            if st.session_state.report:
+
+                st.markdown("### Your revision plan")
+                st.markdown(st.session_state.report)
+
+                st.download_button(
+                    "⬇ Download revision report",
+                    st.session_state.report,
+                    file_name="cram_revision_report.txt"
+                )
+
+            if st.button("Retake quiz",use_container_width=True):
+
+                st.session_state.answers = {}
+                st.session_state.submitted = False
+                st.session_state.report = ""
+                st.rerun()
+
+            signature = (
+                f"{result['correct']}:"
+                f"{result['total']}:"
+                f"{len(questions)}"
+            )
+
+            if st.session_state.get("last_signature") != signature:
+
+                st.session_state.last_signature = signature
+
+                st.session_state.history.append({
+                    "date":datetime.now().strftime("%d %b %Y %H:%M"),
+                    "accuracy":result["accuracy"],
+                    "correct":result["correct"],
+                    "total":result["total"]
+                })
+
+                st.session_state.xp += result["correct"]*10+20
+                st.session_state.completed_sessions += 1
+
+
+# FLASHCARDS
+
+elif page == "Flashcards":
+
+    st.subheader("Active-recall flashcards")
+
+    if not st.session_state.notes:
+
+        st.info("Load study notes first.")
 
     else:
 
-        result = score(
-            questions,
-            st.session_state.answers
-        )
+        if not st.session_state.flashcards:
 
-        st.markdown("### Your performance")
-        st.caption("Your quiz results are ready.")
+            n = st.slider("Number of flashcards",5,25,12)
 
-        a, b, c = st.columns(3)
+            if st.button("Generate flashcards",type="primary"):
 
-        a.metric(
-            "TOTAL SCORE",
-            f"{result['correct']}/{result['total']}"
-        )
+                try:
+                    with st.spinner("Creating flashcards..."):
 
-        b.metric(
-            "ACCURACY",
-            f"{result['accuracy']}%"
-        )
+                        st.session_state.flashcards = make_flashcards(
+                            st.session_state.notes,n
+                        )
 
-        c.metric(
-            "TOPICS TESTED",
-            len(result["topics"])
-        )
+                        st.session_state.card_index = 0
+                        st.rerun()
 
-        st.progress(result["accuracy"] / 100)
+                except Exception as e:
+                    st.error(str(e))
 
-        st.markdown("---")
-        st.markdown("### Topic breakdown")
+        else:
 
-        for topic, data in result["topics"].items():
+            cards = st.session_state.flashcards
+            idx = st.session_state.card_index % len(cards)
+            card = cards[idx]
 
-            st.markdown(f"**{topic}**")
+            st.caption(f"CARD {idx+1} / {len(cards)}")
+            st.progress((idx+1)/len(cards))
 
-            st.progress(data["accuracy"] / 100)
+            st.markdown(f"""
+            <div class="panel">
+                <div class="kicker">QUESTION</div>
+                <h2>{card['front']}</h2>
+            </div>
+            """,unsafe_allow_html=True)
 
-            st.caption(
-                f"{data['correct']}/{data['total']} correct · "
-                f"{data['confidence']}"
+            with st.expander("Reveal answer"):
+                st.markdown(card["back"])
+
+            p,n = st.columns(2)
+
+            with p:
+                if st.button("← Previous",use_container_width=True):
+                    st.session_state.card_index = (idx-1)%len(cards)
+                    st.rerun()
+
+            with n:
+                if st.button("Next card →",type="primary",use_container_width=True):
+                    st.session_state.card_index = (idx+1)%len(cards)
+                    st.rerun()
+
+
+# EXAM SIMULATOR
+
+elif page == "Exam Simulator":
+
+    st.subheader("Exam simulator")
+
+    qs = st.session_state.questions
+
+    if not qs:
+
+        st.info("Generate a quiz first.")
+
+    else:
+
+        if st.button("Start / restart exam",use_container_width=True):
+
+            st.session_state.exam_index = 0
+            st.session_state.exam_answers = {}
+            st.session_state.exam_done = False
+            st.rerun()
+
+        if not st.session_state.exam_done:
+
+            i = st.session_state.exam_index
+            q = qs[i]
+
+            st.progress((i+1)/len(qs))
+            st.caption(f"QUESTION {i+1} OF {len(qs)}")
+            st.markdown(f"## {q['question']}")
+
+            choice = st.radio(
+                "Select an answer",
+                q["options"],
+                index=(
+                    q["options"].index(st.session_state.exam_answers[i])
+                    if i in st.session_state.exam_answers else None
+                ),
+                key=f"exam_choice_{i}"
             )
 
-        st.markdown("---")
-        st.markdown("### Answer review")
+            st.session_state.exam_answers[i] = choice
 
-        for i, detail in enumerate(result["details"]):
+            x,y = st.columns(2)
 
-            with st.expander(
-                f"{'✓' if detail['correct'] else '✗'} "
-                f"Question {i + 1}: {detail['question']}"
-            ):
+            with x:
+                if st.button("← Previous",disabled=i==0,use_container_width=True):
+                    st.session_state.exam_index -= 1
+                    st.rerun()
 
-                st.write(
-                    "Your answer:",
-                    detail["your_answer"] or "Not answered"
-                )
+            with y:
 
-                st.write(
-                    "Correct answer:",
-                    detail["correct_answer"]
-                )
+                label = "Finish exam" if i==len(qs)-1 else "Next question →"
 
-                st.caption(detail["explanation"])
+                if st.button(label,type="primary",use_container_width=True):
 
-        st.markdown("---")
-        st.markdown("### Your AI revision plan")
+                    if i == len(qs)-1:
+                        st.session_state.exam_done = True
+                    else:
+                        st.session_state.exam_index += 1
+
+                    st.rerun()
+
+        else:
+
+            result = score(qs,st.session_state.exam_answers)
+
+            st.metric(
+                "Final score",
+                f"{result['correct']}/{result['total']} ({result['accuracy']}%)"
+            )
+
+            for i,d in enumerate(result["details"]):
+
+                with st.expander(
+                    f"{'✓' if d['correct'] else '✗'} {i+1}. {d['question']}"
+                ):
+
+                    st.write("Correct answer:",d["correct_answer"])
+                    st.caption(d["explanation"])
+
+
+# STUDY RUNNER
+
+elif page == "Study Runner":
+
+    st.subheader("🎮 Study Runner")
+
+    st.caption(
+        "Collect coins, avoid obstacles and answer knowledge gates."
+    )
+
+    if not st.session_state.questions:
+        st.info("Generate a quiz first to power the game.")
+    else:
+        render_study_runner(st.session_state.questions)
+
+
+# ASK YOUR NOTES
+
+elif page == "Ask Your Notes":
+
+    st.subheader("Ask questions about your uploaded material")
+
+    if not st.session_state.notes:
+
+        st.info("Load notes first.")
+
+    else:
+
+        prompt = st.text_area(
+            "What do you want explained?",
+            placeholder="Explain Newton's second law in simple terms..."
+        )
 
         if st.button(
-            "✦ Generate my weak-point report",
+            "Ask Cram.exe",
             type="primary",
-            use_container_width=True
+            disabled=not prompt.strip()
         ):
+
             try:
-                with st.spinner(
-                    "Gemini is analysing your mistakes..."
-                ):
-                    st.session_state.report = make_report(result)
+                with st.spinner("Finding the answer in your notes..."):
+
+                    answer = answer_from_notes(
+                        st.session_state.notes,
+                        prompt
+                    )
+
+                    st.session_state.last_answer = answer
 
             except Exception as e:
                 st.error(str(e))
 
-        if st.session_state.report:
+        if st.session_state.last_answer:
 
             st.markdown(
                 '<div class="panel">',
                 unsafe_allow_html=True
             )
 
-            st.markdown(st.session_state.report)
+            st.markdown(st.session_state.last_answer)
 
-            st.markdown(
-                '</div>',
-                unsafe_allow_html=True
+            st.markdown('</div>',unsafe_allow_html=True)
+
+            st.download_button(
+                "Download explanation",
+                st.session_state.last_answer,
+                file_name="cram_explanation.txt"
             )
 
-        st.markdown("")
 
-        if st.button(
-            "↻ Retake quiz",
-            use_container_width=True
-        ):
-            st.session_state.answers = {}
-            st.session_state.submitted = False
-            st.session_state.report = ""
-            st.rerun()
+# PROGRESS
 
+elif page == "Progress":
 
-# ==================================================
-# TAB 3: STUDY RUNNER
-# ==================================================
+    st.subheader("Progress & performance")
 
-with game_tab:
+    metric_row()
 
-    st.markdown("### 🎮 Study Runner")
+    if not st.session_state.history:
 
-    st.caption(
-        "Turn your study material into an interactive learning game."
-    )
-
-    if not st.session_state.questions:
-
-        st.markdown("""
-        <div class="panel">
-            <h3>🏃 Ready to run?</h3>
-            <p style="color:#94A3B8">
-                Generate a quiz from your notes first.
-                Your questions will power the game.
-            </p>
-        </div>
-        """, unsafe_allow_html=True)
-
-        st.info(
-            "Go to CREATE QUIZ, upload your notes and generate a quiz "
-            "to unlock Study Runner."
-        )
+        st.info("Complete a quiz to start building your progress history.")
 
     else:
 
-        st.markdown(
-            f"**{len(st.session_state.questions)} learning questions loaded.**"
+        st.markdown("### Session history")
+
+        for item in reversed(st.session_state.history):
+
+            st.write(
+                f"**{item['date']}** — "
+                f"{item['correct']}/{item['total']} "
+                f"({item['accuracy']}%)"
+            )
+
+            st.progress(item["accuracy"]/100)
+
+        st.caption(
+            "Progress is session-based and may reset when the session ends."
         )
 
-        render_study_runner(
-            st.session_state.questions
-        )
+        if st.button("Clear progress history"):
+
+            st.session_state.history = []
+            st.session_state.xp = 0
+            st.session_state.completed_sessions = 0
+            st.rerun()
 
 
-# --------------------------------------------------
 # FOOTER
-# --------------------------------------------------
 
 st.markdown("---")
 
 st.markdown(
-    "<p style='text-align:center;color:#64748B;font-size:11px'>"
-    "CRAM.EXE · BUILT TO MAKE LEARNING SMARTER"
+    "<p style='text-align:center;color:#718096;font-size:11px'>"
+    "CRAM.EXE 2.0 · BUILT FOR BETTER LEARNING"
     "</p>",
     unsafe_allow_html=True
 )

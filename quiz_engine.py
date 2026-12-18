@@ -8,9 +8,9 @@ from google.genai import types
 MODEL = "gemini-3.5-flash-lite"
 
 
-# -----------------------------
+# ==========================================
 # GEMINI CLIENT
-# -----------------------------
+# ==========================================
 
 @st.cache_resource
 def get_client():
@@ -71,9 +71,9 @@ def generate_json(prompt):
         raise RuntimeError(f"Gemini API error: {e}") from e
 
 
-# -----------------------------
+# ==========================================
 # TEXT EXTRACTION
-# -----------------------------
+# ==========================================
 
 def extract_notes(uploaded_file):
     if uploaded_file is None:
@@ -107,62 +107,67 @@ def extract_notes(uploaded_file):
             )
 
         elif file_name.endswith((".png", ".jpg", ".jpeg", ".webp")):
-            image_bytes = uploaded_file.getvalue()
-
             response = get_client().models.generate_content(
                 model=MODEL,
                 contents=[
                     types.Part.from_bytes(
-                        data=image_bytes,
+                        data=uploaded_file.getvalue(),
                         mime_type=uploaded_file.type
                     ),
-                    "Extract all educational information from this image. "
-                    "Preserve headings, definitions, formulas, examples, "
-                    "and important details. Return clean structured text."
+                    (
+                        "Extract all educational information from this image. "
+                        "Preserve headings, definitions, formulas, examples, "
+                        "and important details. Return clean structured text."
+                    )
                 ]
             )
 
             if not response.text:
-                raise RuntimeError("No text could be extracted from the image.")
+                raise RuntimeError(
+                    "No text could be extracted from the image."
+                )
 
             return response.text.strip()
 
         else:
             raise ValueError(
-                "Unsupported file format. Upload PDF, TXT, MD, PNG, JPG, JPEG, or WEBP."
+                "Unsupported format. Upload PDF, TXT, MD, PNG, JPG, JPEG, or WEBP."
             )
 
     except Exception as e:
         raise RuntimeError(f"File extraction failed: {e}") from e
 
 
-# -----------------------------
+# ==========================================
 # QUESTION GENERATION
-# -----------------------------
+# ==========================================
 
 def make_questions(notes, count=10, difficulty="Medium"):
     prompt = f"""
 You are an expert academic examiner.
 
-Create exactly {count} multiple-choice questions based ONLY on the
-provided study notes.
+Create exactly {count} multiple-choice questions based ONLY on
+the supplied study notes.
 
 Difficulty: {difficulty}
 
 Requirements:
 - Four options per question.
 - Exactly one correct answer.
-- Questions should test understanding, not just memorization.
+- Questions must test understanding.
 - Avoid duplicate questions.
-- Include a short explanation for each answer.
+- Include a short explanation.
+- Assign every question a specific topic or concept.
+- The topic must be a short label suitable for display in a quiz UI.
 - Do not introduce information absent from the notes.
 
-Return ONLY valid JSON in this format:
+Return ONLY valid JSON in this exact format:
 
 {{
   "questions": [
     {{
       "question": "Question text",
+      "topic": "Specific chapter or concept",
       "options": [
         "Option A",
         "Option B",
@@ -184,25 +189,44 @@ STUDY NOTES:
     result = generate_json(prompt)
     questions = result.get("questions", [])
 
-    if not questions:
+    if not isinstance(questions, list) or not questions:
         raise RuntimeError("No questions were generated.")
 
+    validated_questions = []
+
     for q in questions:
+        if not isinstance(q, dict):
+            continue
+
         if (
-            not isinstance(q, dict)
-            or not q.get("question")
+            not q.get("question")
             or not isinstance(q.get("options"), list)
             or len(q["options"]) != 4
             or q.get("answer") not in [0, 1, 2, 3]
         ):
-            raise RuntimeError("Gemini generated an invalid question format.")
+            continue
 
-    return questions[:count]
+        # Ensure every question has a topic.
+        if not q.get("topic"):
+            q["topic"] = "General Concepts"
+
+        # Ensure every question has an explanation.
+        if not q.get("explanation"):
+            q["explanation"] = "Review your study notes for this concept."
+
+        validated_questions.append(q)
+
+    if not validated_questions:
+        raise RuntimeError(
+            "Gemini generated questions in an invalid format. Please try again."
+        )
+
+    return validated_questions[:count]
 
 
-# -----------------------------
+# ==========================================
 # FLASHCARD GENERATION
-# -----------------------------
+# ==========================================
 
 def make_flashcards(notes, count=12):
     prompt = f"""
@@ -233,15 +257,25 @@ NOTES:
     result = generate_json(prompt)
     cards = result.get("flashcards", [])
 
-    if not cards:
+    if not isinstance(cards, list) or not cards:
         raise RuntimeError("No flashcards were generated.")
 
-    return cards[:count]
+    valid_cards = [
+        card for card in cards
+        if isinstance(card, dict)
+        and card.get("front")
+        and card.get("back")
+    ]
+
+    if not valid_cards:
+        raise RuntimeError("Flashcards were generated in an invalid format.")
+
+    return valid_cards[:count]
 
 
-# -----------------------------
+# ==========================================
 # ASK YOUR NOTES
-# -----------------------------
+# ==========================================
 
 def answer_from_notes(notes, question):
     prompt = f"""
@@ -266,16 +300,21 @@ STUDENT QUESTION:
     return generate(prompt)
 
 
-# -----------------------------
+# ==========================================
 # SCORING
-# -----------------------------
+# ==========================================
 
 def score(questions, user_answers):
     correct = 0
     results = []
 
     for i, question in enumerate(questions):
-        selected = user_answers[i] if i < len(user_answers) else None
+        selected = (
+            user_answers[i]
+            if i < len(user_answers)
+            else None
+        )
+
         answer = question["answer"]
         is_correct = selected == answer
 
@@ -284,6 +323,7 @@ def score(questions, user_answers):
 
         results.append({
             "question": question["question"],
+            "topic": question.get("topic", "General Concepts"),
             "selected": selected,
             "correct_answer": answer,
             "is_correct": is_correct,
@@ -292,7 +332,9 @@ def score(questions, user_answers):
         })
 
     total = len(questions)
-    percentage = round((correct / total) * 100, 1) if total else 0
+    percentage = round(
+        (correct / total) * 100, 1
+    ) if total else 0
 
     return {
         "correct": correct,
@@ -302,37 +344,57 @@ def score(questions, user_answers):
     }
 
 
-# -----------------------------
+# ==========================================
 # PERFORMANCE REPORT
-# -----------------------------
+# ==========================================
 
 def make_report(questions, user_answers):
     result = score(questions, user_answers)
 
-    weak_topics_prompt = f"""
+    weak_topics = {}
+
+    for item in result["results"]:
+        topic = item["topic"]
+
+        if topic not in weak_topics:
+            weak_topics[topic] = {
+                "correct": 0,
+                "total": 0
+            }
+
+        weak_topics[topic]["total"] += 1
+
+        if item["is_correct"]:
+            weak_topics[topic]["correct"] += 1
+
+    prompt = f"""
 Analyze this student's quiz performance.
 
-Return:
-1. Three areas the student should revise.
-2. Three practical study recommendations.
-3. A short performance summary.
+Identify:
+1. Weak topics that need revision.
+2. Strong topics.
+3. Three practical study recommendations.
+4. A short performance summary.
 
-Be constructive and specific.
+Be specific and constructive.
 
 QUIZ RESULTS:
 {json.dumps(result, ensure_ascii=False)}
+
+TOPIC PERFORMANCE:
+{json.dumps(weak_topics, ensure_ascii=False)}
 """
 
     try:
-        report = generate(weak_topics_prompt)
+        report = generate(prompt)
     except Exception:
         report = (
-            "Your score is "
-            f"{result['percentage']}%. Review the questions you missed "
-            "and revise those concepts."
+            f"Your score is {result['percentage']}%. "
+            "Review the questions you missed and revise those concepts."
         )
 
     return {
         **result,
+        "weak_topics": weak_topics,
         "report": report
     }

@@ -1,4 +1,3 @@
-
 import streamlit as st
 import streamlit.components.v1 as components
 import random
@@ -126,7 +125,20 @@ body {
 
 .stats {
     display: flex;
+    align-items: center;
     gap: 9px;
+    flex-wrap: wrap;
+}
+
+.sound-toggle {
+    border: 1px solid rgba(255,255,255,.28);
+    border-radius: 10px;
+    padding: 8px 10px;
+    color: white;
+    background: rgba(255,255,255,.12);
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
 }
 
 .stat {
@@ -346,6 +358,8 @@ canvas {
             <div class="stat">⭐ <span id="score">0</span></div>
             <div class="stat">❤️ <span id="lives">3</span></div>
             <div class="stat">🪙 <span id="coins">0</span></div>
+            <button class="sound-toggle" id="soundToggle" type="button"
+                    aria-label="Toggle sound">🔊 SOUND ON</button>
         </div>
     </div>
 
@@ -451,566 +465,93 @@ let challengeTimer = 0;
 let questionIndex = 0;
 let questionList = [...QUESTIONS];
 
-function shuffle(array) {
-    return [...array].sort(() => Math.random() - 0.5);
+// ------------------------------------------------------------
+// GAME AUDIO — generated with Web Audio; no external files.
+// Audio starts after the player presses Start (browser policy).
+// ------------------------------------------------------------
+let audioContext = null;
+let soundEnabled = true;
+let musicTimer = null;
+let musicStep = 0;
+
+function getAudioContext() {
+    if (!soundEnabled) return null;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+
+    if (!audioContext) audioContext = new AudioContextClass();
+    if (audioContext.state === "suspended") audioContext.resume();
+    return audioContext;
 }
 
-function updateHUD() {
-    scoreEl.textContent = score;
-    livesEl.textContent = lives;
-    coinsEl.textContent = coins;
-}
+function tone(freq, duration = 0.12, type = "sine", volume = 0.07,
+              endFreq = null, delay = 0) {
+    const ac = getAudioContext();
+    if (!ac) return;
 
-function moveLeft() {
-    if (running && !paused) {
-        playerLane = Math.max(0, playerLane - 1);
-    }
-}
+    const start = ac.currentTime + delay;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
 
-function moveRight() {
-    if (running && !paused) {
-        playerLane = Math.min(2, playerLane + 1);
-    }
-}
-
-document.addEventListener("keydown", e => {
-    if (["ArrowLeft", "ArrowRight", " "].includes(e.key)) {
-        e.preventDefault();
-    }
-
-    if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") {
-        moveLeft();
-    }
-
-    if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") {
-        moveRight();
-    }
-});
-
-document.getElementById("leftBtn").onclick = moveLeft;
-document.getElementById("rightBtn").onclick = moveRight;
-
-let touchStartX = null;
-
-canvas.addEventListener("touchstart", e => {
-    touchStartX = e.touches[0].clientX;
-}, {passive:true});
-
-canvas.addEventListener("touchend", e => {
-    if (touchStartX === null) return;
-
-    const diff = e.changedTouches[0].clientX - touchStartX;
-
-    if (Math.abs(diff) > 25) {
-        if (diff < 0) moveLeft();
-        else moveRight();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(30, freq), start);
+    if (endFreq !== null) {
+        osc.frequency.exponentialRampToValueAtTime(
+            Math.max(30, endFreq), start + duration
+        );
     }
 
-    touchStartX = null;
-}, {passive:true});
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
-function roundedRect(x, y, w, h, r, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
-    ctx.fill();
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.025);
 }
 
-function drawBackground(dt) {
-    // Sky
-    const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, "#74c9f1");
-    sky.addColorStop(.55, "#b1eddf");
-    sky.addColorStop(1, "#e7f5b0");
+function playSfx(kind) {
+    if (!soundEnabled) return;
 
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, H);
-
-    // Sun
-    ctx.fillStyle = "rgba(255,238,130,.9)";
-    ctx.beginPath();
-    ctx.arc(760, 85, 48, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Clouds
-    for (let i = 0; i < 5; i++) {
-        const x = ((i * 220 - distance * .18) % 1100 + 1100) % 1100 - 100;
-        const y = 55 + (i % 3) * 35;
-
-        ctx.fillStyle = "rgba(255,255,255,.75)";
-        ctx.beginPath();
-        ctx.arc(x, y, 23, 0, Math.PI * 2);
-        ctx.arc(x + 25, y - 10, 30, 0, Math.PI * 2);
-        ctx.arc(x + 53, y, 22, 0, Math.PI * 2);
-        ctx.fill();
-    }
-
-    // Distant hills
-    ctx.fillStyle = "#83c99a";
-    ctx.beginPath();
-    ctx.moveTo(0, 285);
-    for (let x = 0; x <= W; x += 30) {
-        ctx.lineTo(x, 250 + Math.sin(x * .012) * 25);
-    }
-    ctx.lineTo(W, H);
-    ctx.lineTo(0, H);
-    ctx.fill();
-
-    // Side buildings
-    for (let i = 0; i < 9; i++) {
-        const x = i * 115 - ((distance * .35) % 115);
-        const height = 90 + (i % 4) * 25;
-
-        roundedRect(x, 285 - height, 75, height, 7,
-            ["#f8a66c", "#9c9de0", "#f3c86d"][i % 3]);
-
-        for (let wx = 0; wx < 3; wx++) {
-            for (let wy = 0; wy < 3; wy++) {
-                ctx.fillStyle = "rgba(255,255,255,.65)";
-                ctx.fillRect(x + 12 + wx * 19, 300 - height + wy * 25, 9, 12);
-            }
-        }
-    }
-
-    // Grass
-    ctx.fillStyle = "#50bb7d";
-    ctx.fillRect(0, 285, W, H - 285);
-
-    // Road
-    ctx.fillStyle = "#41465c";
-    ctx.beginPath();
-    ctx.moveTo(240, 270);
-    ctx.lineTo(660, 270);
-    ctx.lineTo(840, H);
-    ctx.lineTo(60, H);
-    ctx.closePath();
-    ctx.fill();
-
-    // Road edges
-    ctx.strokeStyle = "#f8d76c";
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(240, 270);
-    ctx.lineTo(60, H);
-    ctx.moveTo(660, 270);
-    ctx.lineTo(840, H);
-    ctx.stroke();
-
-    // Lane markings
-    const offset = (distance * 1.3) % 65;
-
-    ctx.strokeStyle = "rgba(255,255,255,.75)";
-    ctx.lineWidth = 5;
-    ctx.setLineDash([28, 30]);
-    ctx.lineDashOffset = -offset;
-
-    ctx.beginPath();
-    ctx.moveTo(380, 270);
-    ctx.lineTo(320, H);
-    ctx.moveTo(520, 270);
-    ctx.lineTo(580, H);
-    ctx.stroke();
-
-    ctx.setLineDash([]);
-}
-
-function drawPlayer(dt) {
-    const targetX = lanes[playerLane];
-    playerX += (targetX - playerX) * Math.min(1, dt * 12);
-
-    const bounce = running && !paused ? Math.sin(Date.now() * .012) * 5 : 0;
-    const x = playerX;
-    const y = 420 + bounce;
-
-    // Shadow
-    ctx.fillStyle = "rgba(0,0,0,.22)";
-    ctx.beginPath();
-    ctx.ellipse(x, 475, 31, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Legs
-    roundedRect(x - 18, y + 15, 14, 34, 7, "#252c55");
-    roundedRect(x + 5, y + 15, 14, 34, 7, "#252c55");
-
-    // Shoes
-    roundedRect(x - 22, y + 42, 21, 10, 5, "#ffcf4a");
-    roundedRect(x + 3, y + 42, 21, 10, 5, "#ffcf4a");
-
-    // Body
-    roundedRect(x - 25, y - 25, 50, 47, 14, "#ff754f");
-
-    // Shirt stripe
-    roundedRect(x - 4, y - 23, 9, 42, 4, "#ffe06a");
-
-    // Arms
-    ctx.strokeStyle = "#d98b65";
-    ctx.lineWidth = 10;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x - 21, y - 14);
-    ctx.lineTo(x - 34, y + 9);
-    ctx.moveTo(x + 21, y - 14);
-    ctx.lineTo(x + 34, y + 5);
-    ctx.stroke();
-
-    // Head
-    ctx.fillStyle = "#d99570";
-    ctx.beginPath();
-    ctx.arc(x, y - 40, 22, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Hair
-    ctx.fillStyle = "#342a35";
-    ctx.beginPath();
-    ctx.arc(x, y - 48, 22, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(x - 21, y - 49, 42, 9);
-
-    // Eyes
-    ctx.fillStyle = "#25213a";
-    ctx.beginPath();
-    ctx.arc(x - 7, y - 39, 2.5, 0, Math.PI * 2);
-    ctx.arc(x + 7, y - 39, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-}
-
-function spawnObstacle() {
-    const lane = Math.floor(Math.random() * 3);
-
-    obstacles.push({
-        lane,
-        y: 270,
-        type: Math.random() > .5 ? "barrier" : "crate",
-        hit: false
-    });
-}
-
-function spawnCoin() {
-    coinObjects.push({
-        lane: Math.floor(Math.random() * 3),
-        y: 270,
-        collected: false
-    });
-}
-
-function drawObstacle(o) {
-    const scale = .35 + (o.y - 270) / 250;
-    const x = lanes[o.lane];
-    const w = 45 * scale;
-    const h = 35 * scale;
-
-    if (o.type === "barrier") {
-        roundedRect(x - w / 2, o.y - h, w, h, 6, "#ef5967");
-        ctx.fillStyle = "#fff1c4";
-        ctx.fillRect(x - w / 2 + 4, o.y - h + 9 * scale, w - 8, 5 * scale);
-    } else {
-        roundedRect(x - w / 2, o.y - h, w, h, 5, "#b87948");
-        ctx.strokeStyle = "#e9bb7b";
-        ctx.lineWidth = 3 * scale;
-        ctx.strokeRect(x - w / 2 + 4, o.y - h + 4, w - 8, h - 8);
+    switch (kind) {
+        case "start":
+            tone(440, .12, "triangle", .06, 660);
+            tone(660, .16, "triangle", .06, 880, .11);
+            break;
+        case "lane":
+            tone(330, .055, "sine", .025, 470);
+            break;
+        case "question":
+            tone(520, .10, "triangle", .055, 780);
+            tone(780, .13, "triangle", .05, 1040, .10);
+            break;
+        case "correct":
+            tone(523, .13, "triangle", .07, 660);
+            tone(659, .13, "triangle", .07, 784, .12);
+            tone(784, .20, "triangle", .07, 1046, .24);
+            break;
+        case "wrong":
+            tone(260, .18, "sawtooth", .045, 190);
+            tone(185, .22, "triangle", .05, 120, .16);
+            break;
+        case "coin":
+            tone(880, .07, "sine", .055, 1180);
+            tone(1320, .10, "sine", .045, 1580, .065);
+            break;
+        case "hit":
+            tone(145, .20, "sawtooth", .065, 65);
+            break;
+        case "gameover":
+            tone(440, .22, "triangle", .06, 330);
+            tone(330, .25, "triangle", .06, 220, .22);
+            tone(220, .38, "triangle", .06, 110, .47);
+            break;
+        case "complete":
+            tone(523, .14, "triangle", .06, 659);
+            tone(659, .14, "triangle", .06, 784, .13);
+            tone(784, .14, "triangle", .06, 1046, .26);
+            tone(1046, .28, "triangle", .06, 1318, .39);
+            break;
     }
 }
-
-function drawCoin(c) {
-    const scale = .35 + (c.y - 270) / 250;
-    const x = lanes[c.lane];
-
-    ctx.fillStyle = "#ffdb48";
-    ctx.beginPath();
-    ctx.arc(x, c.y, 13 * scale, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = "#fff4a8";
-    ctx.lineWidth = 3 * scale;
-    ctx.stroke();
-
-    ctx.fillStyle = "#bd8218";
-    ctx.font = `bold ${14 * scale}px Arial`;
-    ctx.textAlign = "center";
-    ctx.fillText("$", x, c.y + 5 * scale);
-}
-
-function addParticles(x, y, color) {
-    for (let i = 0; i < 9; i++) {
-        particles.push({
-            x, y,
-            vx: (Math.random() - .5) * 180,
-            vy: (Math.random() - .8) * 180,
-            life: .7,
-            color
-        });
-    }
-}
-
-function updateParticles(dt) {
-    particles.forEach(p => {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.life -= dt;
-    });
-
-    particles = particles.filter(p => p.life > 0);
-
-    particles.forEach(p => {
-        ctx.globalAlpha = Math.max(0, p.life);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-        ctx.fill();
-    });
-
-    ctx.globalAlpha = 1;
-}
-
-function showQuestion() {
-    if (questionIndex >= questionList.length) return;
-
-    paused = true;
-
-    const q = questionList[questionIndex];
-
-    document.getElementById("topic").textContent =
-        "KNOWLEDGE GATE · " + q.topic;
-
-    document.getElementById("question").textContent = q.question;
-
-    const optionsBox = document.getElementById("options");
-    const feedback = document.getElementById("feedback");
-    const continueBtn = document.getElementById("continueBtn");
-
-    optionsBox.innerHTML = "";
-    feedback.classList.add("hidden");
-    continueBtn.classList.add("hidden");
-
-    q.options.forEach((option, index) => {
-        const btn = document.createElement("button");
-        btn.className = "option-btn";
-        btn.textContent = String.fromCharCode(65 + index) + ". " + option;
-
-        btn.onclick = () => answerQuestion(index, q, btn);
-        optionsBox.appendChild(btn);
-    });
-
-    questionScreen.classList.remove("hidden");
-}
-
-function answerQuestion(selected, q, selectedButton) {
-    const buttons = document.querySelectorAll(".option-btn");
-    buttons.forEach(b => b.disabled = true);
-
-    const correct = selected === q.answer;
-    const feedback = document.getElementById("feedback");
-
-    if (correct) {
-        score += 150 + streak * 10;
-        streak++;
-        feedback.innerHTML = "✨ <b>PERFECT!</b> +150 BONUS POINTS";
-        feedback.style.border = "1px solid #4ce0a5";
-        selectedButton.classList.add("correct");
-        addParticles(playerX, 420, "#ffe15b");
-    } else {
-        lives--;
-        streak = 0;
-        feedback.innerHTML =
-            "❌ <b>NOT QUITE!</b><br>Correct answer: " +
-            q.options[q.answer];
-        feedback.style.border = "1px solid #ff789a";
-
-        selectedButton.classList.add("wrong");
-
-        if (buttons[q.answer]) {
-            buttons[q.answer].classList.add("correct");
-        }
-    }
-
-    if (q.explanation) {
-        feedback.innerHTML += "<br><br>" +
-            document.createTextNode(q.explanation).textContent;
-    }
-
-    feedback.classList.remove("hidden");
-    document.getElementById("continueBtn").classList.remove("hidden");
-
-    updateHUD();
-}
-
-document.getElementById("continueBtn").onclick = () => {
-    questionIndex++;
-    questionScreen.classList.add("hidden");
-
-    if (lives <= 0) {
-        finishGame(false);
-        return;
-    }
-
-    paused = false;
-    challengeTimer = 0;
-};
-
-function finishGame(completed) {
-    running = false;
-    paused = true;
-    gameOver = true;
-
-    document.getElementById("endTitle").textContent =
-        completed ? "RUN COMPLETE!" : "GAME OVER!";
-
-    document.getElementById("endText").textContent =
-        "You answered " + questionIndex + " knowledge challenges and collected " +
-        coins + " coins.";
-
-    document.getElementById("finalScore").textContent =
-        "⭐ " + score + " POINTS";
-
-    endScreen.classList.remove("hidden");
-}
-
-function update(dt) {
-    if (!running || paused) return;
-
-    distance += dt * 100;
-    score += Math.floor(dt * 3);
-
-    obstacleTimer += dt;
-    coinTimer += dt;
-    challengeTimer += dt;
-
-    if (obstacleTimer > 1.25) {
-        spawnObstacle();
-        obstacleTimer = 0;
-    }
-
-    if (coinTimer > .85) {
-        spawnCoin();
-        coinTimer = 0;
-    }
-
-    // Knowledge challenges appear periodically.
-    if (challengeTimer > 15 && questionIndex < questionList.length) {
-        showQuestion();
-        return;
-    }
-
-    const speed = 190 + Math.min(distance * .025, 130);
-
-    obstacles.forEach(o => {
-        o.y += speed * dt;
-
-        if (!o.hit && o.y > 410 && o.y < 470 &&
-            o.lane === playerLane) {
-
-            o.hit = true;
-            lives--;
-            streak = 0;
-            addParticles(playerX, 435, "#ff667d");
-            updateHUD();
-
-            if (lives <= 0) {
-                finishGame(false);
-            }
-        }
-    });
-
-    coinObjects.forEach(c => {
-        c.y += speed * dt;
-
-        if (!c.collected && c.y > 410 && c.y < 470 &&
-            c.lane === playerLane) {
-
-            c.collected = true;
-            coins++;
-            score += 25;
-            addParticles(lanes[c.lane], c.y, "#ffe15b");
-            updateHUD();
-        }
-    });
-
-    obstacles = obstacles.filter(o => o.y < 560);
-    coinObjects = coinObjects.filter(c => c.y < 560 && !c.collected);
-
-    updateHUD();
-}
-
-function draw(dt) {
-    drawBackground(dt);
-
-    obstacles.forEach(drawObstacle);
-    coinObjects.forEach(drawCoin);
-
-    drawPlayer(dt);
-    updateParticles(dt);
-
-    // Progress bar
-    ctx.fillStyle = "rgba(255,255,255,.25)";
-    ctx.fillRect(20, 18, 190, 8);
-
-    ctx.fillStyle = "#ffe15b";
-    ctx.fillRect(20, 18, Math.min(190, distance % 1000 / 1000 * 190), 8);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 13px Arial";
-    ctx.textAlign = "left";
-    ctx.fillText("DISTANCE", 20, 43);
-}
-
-function gameLoop(timestamp) {
-    const dt = Math.min((timestamp - lastTime) / 1000 || 0, .04);
-    lastTime = timestamp;
-
-    update(dt);
-    draw(dt);
-
-    requestAnimationFrame(gameLoop);
-}
-
-function startGame() {
-    score = 0;
-    lives = 3;
-    coins = 0;
-    streak = 0;
-    distance = 0;
-
-    playerLane = 1;
-    playerX = lanes[1];
-
-    obstacles = [];
-    coinObjects = [];
-    particles = [];
-
-    obstacleTimer = 0;
-    coinTimer = 0;
-    challengeTimer = 0;
-
-    questionIndex = 0;
-    questionList = shuffle(QUESTIONS);
-
-    running = true;
-    paused = false;
-    gameOver = false;
-
-    updateHUD();
-
-    startScreen.classList.add("hidden");
-    endScreen.classList.add("hidden");
-    questionScreen.classList.add("hidden");
-}
-
-document.getElementById("startBtn").onclick = startGame;
-document.getElementById("restartBtn").onclick = startGame;
-
-// Draw the scene before the player starts.
-draw(0);
-requestAnimationFrame(gameLoop);
-</script>
-
-</body>
-</html>
-"""
-
-    page = page.replace("__QUESTIONS__", questions_json)
-
-    components.html(
-        page,
-        height=760,
-        scrolling=False
-    )

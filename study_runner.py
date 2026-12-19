@@ -896,3 +896,291 @@ function addParticles(x, y, color) {
         });
     }
 }
+}
+
+function updateParticles(dt) {
+    particles.forEach(p => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+    });
+
+    particles = particles.filter(p => p.life > 0);
+
+    particles.forEach(p => {
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    ctx.globalAlpha = 1;
+}
+
+function showQuestion() {
+    if (questionIndex >= questionList.length) return;
+
+    paused = true;
+    playSfx("question");
+
+    const q = questionList[questionIndex];
+
+    document.getElementById("topic").textContent =
+        "KNOWLEDGE GATE · " + q.topic;
+
+    document.getElementById("question").textContent = q.question;
+
+    const optionsBox = document.getElementById("options");
+    const feedback = document.getElementById("feedback");
+    const continueBtn = document.getElementById("continueBtn");
+
+    optionsBox.innerHTML = "";
+    feedback.classList.add("hidden");
+    continueBtn.classList.add("hidden");
+
+    q.options.forEach((option, index) => {
+        const btn = document.createElement("button");
+        btn.className = "option-btn";
+        btn.textContent = String.fromCharCode(65 + index) + ". " + option;
+
+        btn.onclick = () => answerQuestion(index, q, btn);
+        optionsBox.appendChild(btn);
+    });
+
+    questionScreen.classList.remove("hidden");
+}
+
+function answerQuestion(selected, q, selectedButton) {
+    const buttons = document.querySelectorAll(".option-btn");
+    buttons.forEach(b => b.disabled = true);
+
+    const correct = selected === q.answer;
+    const feedback = document.getElementById("feedback");
+
+    if (correct) {
+        playSfx("correct");
+        score += 150 + streak * 10;
+        streak++;
+        feedback.innerHTML = "✨ <b>PERFECT!</b> +150 BONUS POINTS";
+        feedback.style.border = "1px solid #4ce0a5";
+        selectedButton.classList.add("correct");
+        addParticles(playerX, 420, "#ffe15b");
+    } else {
+        playSfx("wrong");
+        lives--;
+        streak = 0;
+        feedback.innerHTML =
+            "❌ <b>NOT QUITE!</b><br>Correct answer: " +
+            q.options[q.answer];
+        feedback.style.border = "1px solid #ff789a";
+
+        selectedButton.classList.add("wrong");
+
+        if (buttons[q.answer]) {
+            buttons[q.answer].classList.add("correct");
+        }
+    }
+
+    if (q.explanation) {
+        feedback.innerHTML += "<br><br>" +
+            document.createTextNode(q.explanation).textContent;
+    }
+
+    feedback.classList.remove("hidden");
+    document.getElementById("continueBtn").classList.remove("hidden");
+
+    updateHUD();
+}
+
+document.getElementById("continueBtn").onclick = () => {
+    questionIndex++;
+    questionScreen.classList.add("hidden");
+
+    if (lives <= 0) {
+        finishGame(false);
+        return;
+    }
+
+    paused = false;
+    startMusic();
+    challengeTimer = 0;
+};
+
+function finishGame(completed) {
+    if (gameOver) return;
+    running = false;
+    paused = true;
+    gameOver = true;
+    stopMusic();
+    playSfx(completed ? "complete" : "gameover");
+
+    document.getElementById("endTitle").textContent =
+        completed ? "RUN COMPLETE!" : "GAME OVER!";
+
+    document.getElementById("endText").textContent =
+        "You answered " + questionIndex + " knowledge challenges and collected " +
+        coins + " coins.";
+
+    document.getElementById("finalScore").textContent =
+        "⭐ " + score + " POINTS";
+
+    endScreen.classList.remove("hidden");
+}
+
+function update(dt) {
+    if (!running || paused) return;
+
+    distance += dt * 100;
+    score += Math.floor(dt * 3);
+
+    obstacleTimer += dt;
+    coinTimer += dt;
+    challengeTimer += dt;
+
+    if (obstacleTimer > 1.25) {
+        spawnObstacle();
+        obstacleTimer = 0;
+    }
+
+    if (coinTimer > .85) {
+        spawnCoin();
+        coinTimer = 0;
+    }
+
+    // Knowledge challenges appear periodically.
+    if (challengeTimer > 15 && questionIndex < questionList.length) {
+        showQuestion();
+        return;
+    }
+
+    const speed = 190 + Math.min(distance * .025, 130);
+
+    obstacles.forEach(o => {
+        o.y += speed * dt;
+
+        if (!o.hit && o.y > 410 && o.y < 470 &&
+            o.lane === playerLane) {
+
+            o.hit = true;
+            playSfx("hit");
+            lives--;
+            streak = 0;
+            addParticles(playerX, 435, "#ff667d");
+            updateHUD();
+
+            if (lives <= 0) {
+                finishGame(false);
+            }
+        }
+    });
+
+    coinObjects.forEach(c => {
+        c.y += speed * dt;
+
+        if (!c.collected && c.y > 410 && c.y < 470 &&
+            c.lane === playerLane) {
+
+            c.collected = true;
+            playSfx("coin");
+            coins++;
+            score += 25;
+            addParticles(lanes[c.lane], c.y, "#ffe15b");
+            updateHUD();
+        }
+    });
+
+    obstacles = obstacles.filter(o => o.y < 560);
+    coinObjects = coinObjects.filter(c => c.y < 560 && !c.collected);
+
+    updateHUD();
+}
+
+function draw(dt) {
+    drawBackground(dt);
+
+    obstacles.forEach(drawObstacle);
+    coinObjects.forEach(drawCoin);
+
+    drawPlayer(dt);
+    updateParticles(dt);
+
+    // Progress bar
+    ctx.fillStyle = "rgba(255,255,255,.25)";
+    ctx.fillRect(20, 18, 190, 8);
+
+    ctx.fillStyle = "#ffe15b";
+    ctx.fillRect(20, 18, Math.min(190, distance % 1000 / 1000 * 190), 8);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "left";
+    ctx.fillText("DISTANCE", 20, 43);
+}
+
+function gameLoop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000 || 0, .04);
+    lastTime = timestamp;
+
+    update(dt);
+    draw(dt);
+
+    requestAnimationFrame(gameLoop);
+}
+
+function startGame() {
+    getAudioContext();
+    stopMusic();
+    playSfx("start");
+    score = 0;
+    lives = 3;
+    coins = 0;
+    streak = 0;
+    distance = 0;
+
+    playerLane = 1;
+    playerX = lanes[1];
+
+    obstacles = [];
+    coinObjects = [];
+    particles = [];
+
+    obstacleTimer = 0;
+    coinTimer = 0;
+    challengeTimer = 0;
+
+    questionIndex = 0;
+    questionList = shuffle(QUESTIONS);
+
+    running = true;
+    paused = false;
+    gameOver = false;
+    startMusic();
+
+    updateHUD();
+
+    startScreen.classList.add("hidden");
+    endScreen.classList.add("hidden");
+    questionScreen.classList.add("hidden");
+}
+
+document.getElementById("startBtn").onclick = startGame;
+document.getElementById("restartBtn").onclick = startGame;
+
+// Draw the scene before the player starts.
+updateSoundButton();
+draw(0);
+requestAnimationFrame(gameLoop);
+</script>
+
+</body>
+</html>
+"""
+
+    page = page.replace("__QUESTIONS__", questions_json)
+
+    components.html(
+        page,
+        height=760,
+        scrolling=False
+    )

@@ -1,4 +1,6 @@
+
 import streamlit as st
+import streamlit.components.v1 as components
 from datetime import datetime
 
 from quiz_engine import (
@@ -25,10 +27,11 @@ st.set_page_config(
 
 
 # ============================================================
-# CUSTOM UI
+# CUSTOM UI / CSS
 # ============================================================
 
-st.markdown("""
+st.markdown(
+    """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
 
@@ -39,6 +42,7 @@ st.markdown("""
     --text: #edf3fb;
     --accent: #9cff57;
     --cyan: #56d9f5;
+    --line: rgba(148,163,184,.16);
 }
 
 html, body, [class*="css"] {
@@ -55,7 +59,15 @@ html, body, [class*="css"] {
 
 [data-testid="stSidebar"] {
     background: #0c111b;
-    border-right: 1px solid rgba(148,163,184,.16);
+    border-right: 1px solid var(--line);
+}
+
+[data-testid="stHeader"] {
+    background: rgba(8,11,18,.75);
+}
+
+h1, h2, h3 {
+    letter-spacing: -.04em;
 }
 
 .hero {
@@ -65,10 +77,10 @@ html, body, [class*="css"] {
     background: linear-gradient(
         125deg,
         rgba(156,255,87,.10),
-        rgba(86,217,245,.05),
+        rgba(86,217,245,.05) 55%,
         rgba(16,22,34,.8)
     );
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.2rem;
 }
 
 .eyebrow {
@@ -76,25 +88,32 @@ html, body, [class*="css"] {
     font-family: 'DM Mono', monospace;
     font-size: .72rem;
     letter-spacing: .14em;
-    margin-bottom: .6rem;
+    text-transform: uppercase;
+    margin-bottom: .55rem;
 }
 
 .hero-title {
     font-size: clamp(2rem, 4vw, 3.2rem);
     font-weight: 800;
     line-height: 1.05;
+    margin: 0;
 }
 
 .hero-sub {
     color: var(--muted);
-    margin-top: .7rem;
+    margin-top: .75rem;
+    max-width: 48rem;
 }
 
 .panel {
-    border: 1px solid rgba(148,163,184,.16);
-    background: linear-gradient(145deg, #151e2c, #0d131e);
+    border: 1px solid var(--line);
+    background: linear-gradient(
+        145deg,
+        rgba(21,30,44,.92),
+        rgba(13,19,30,.92)
+    );
     border-radius: 17px;
-    padding: 1.1rem;
+    padding: 1.05rem 1.15rem;
     margin-bottom: .8rem;
 }
 
@@ -103,15 +122,22 @@ html, body, [class*="css"] {
     font-family: 'DM Mono', monospace;
     font-size: .68rem;
     text-transform: uppercase;
+    letter-spacing: .1em;
 }
 
 .metric-value {
     font-size: 1.9rem;
     font-weight: 800;
+    margin-top: .15rem;
 }
 
 .muted {
     color: var(--muted);
+}
+
+.small-note {
+    color: var(--muted);
+    font-size: .82rem;
 }
 
 .tag {
@@ -132,6 +158,7 @@ div.stDownloadButton > button {
     color: #eaffdb;
     font-weight: 700;
     min-height: 2.6rem;
+    transition: all .2s ease;
 }
 
 div.stButton > button:hover,
@@ -139,28 +166,31 @@ div.stDownloadButton > button:hover {
     border-color: var(--accent);
     background: rgba(156,255,87,.17);
     color: white;
+    transform: translateY(-1px);
 }
 
 div[data-baseweb="input"] > div,
 div[data-baseweb="select"] > div,
 .stTextArea textarea {
     background: #0d1420 !important;
-    border-color: rgba(148,163,184,.16) !important;
+    border-color: var(--line) !important;
     border-radius: 10px !important;
 }
 
 [data-testid="stMetric"] {
     background: #111a27;
-    border: 1px solid rgba(148,163,184,.16);
+    border: 1px solid var(--line);
     border-radius: 14px;
     padding: .75rem;
 }
 
 hr {
-    border-color: rgba(148,163,184,.16);
+    border-color: var(--line);
 }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
 # ============================================================
@@ -193,6 +223,10 @@ for key, value in DEFAULTS.items():
     if key not in st.session_state:
         st.session_state[key] = value
 
+
+# ============================================================
+# RESET FUNCTIONS
+# ============================================================
 
 def reset_exam():
     st.session_state.exam_index = 0
@@ -257,7 +291,7 @@ def add_history(label, result):
     st.session_state.completed_sessions += 1
 
 
-def get_options(question):
+def get_question_options(question):
     options = question.get("options", [])
 
     if not isinstance(options, list):
@@ -280,11 +314,11 @@ def render_topic_results(result):
             continue
 
         accuracy = int(data.get("accuracy", 0) or 0)
-        correct = data.get("correct", 0)
-        total = data.get("total", 0)
 
         st.markdown(
-            f"**{topic}** · {correct}/{total} · {accuracy}%"
+            f"**{topic}** · "
+            f"{data.get('correct', 0)}/"
+            f"{data.get('total', 0)} · {accuracy}%"
         )
 
         st.progress(max(0, min(100, accuracy)) / 100)
@@ -342,12 +376,12 @@ def make_downloadable_report(result, label):
 
     lines += ["", "ANSWER REVIEW"]
 
-    for index, detail in enumerate(
+    for i, detail in enumerate(
         result.get("details", []),
         start=1
     ):
         lines += [
-            f"{index}. {detail.get('question', '')}",
+            f"{i}. {detail.get('question', '')}",
             f"Your answer: {detail.get('your_answer') or 'Not answered'}",
             f"Correct answer: {detail.get('correct_answer', '')}",
             f"Explanation: {detail.get('explanation', '')}",
@@ -358,17 +392,18 @@ def make_downloadable_report(result, label):
         lines += [
             "",
             "AI REVISION REPORT",
-            st.session_state.report
+            st.session_state.report,
         ]
 
     return "\n".join(lines)
 
 
 # ============================================================
-# SIDEBAR
+# SIDEBAR NAVIGATION
 # ============================================================
 
 with st.sidebar:
+
     st.markdown("## ⚡ Cram.exe")
     st.caption("Your personal study command centre")
     st.markdown("---")
@@ -391,21 +426,22 @@ with st.sidebar:
 
     st.markdown(
         f"""
-        <div class="panel">
-            <div class="metric-label">TOTAL XP</div>
-            <div class="metric-value">{st.session_state.xp}</div>
-            <div class="muted">
-                {st.session_state.completed_sessions}
-                completed sessions
-            </div>
-        </div>
-        """,
+<div class="panel">
+    <div class="metric-label">TOTAL XP</div>
+    <div class="metric-value">{st.session_state.xp}</div>
+    <div class="small-note">
+        {st.session_state.completed_sessions}
+        completed sessions
+    </div>
+</div>
+""",
         unsafe_allow_html=True,
     )
 
     if st.session_state.notes:
         st.success(
-            f"Source loaded: {st.session_state.source_name}"
+            f"Source loaded: "
+            f"{st.session_state.source_name or 'Your notes'}"
         )
     else:
         st.warning("No study material loaded")
@@ -415,23 +451,24 @@ with st.sidebar:
 # MAIN HEADER
 # ============================================================
 
-st.markdown("""
+st.markdown(
+    """
 <div class="hero">
     <div class="eyebrow">
         PERSONAL LEARNING SYSTEM / BUILD 01
     </div>
-
     <div class="hero-title">
         Study less randomly.<br>
         Learn more deliberately.
     </div>
-
     <div class="hero-sub">
         Turn your notes into targeted practice, revision cards,
         exam simulations and measurable progress.
     </div>
 </div>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
 # ============================================================
@@ -445,64 +482,61 @@ if page == "Dashboard":
     col1, col2, col3, col4 = st.columns(4)
 
     col1.metric("Study XP", st.session_state.xp)
-    col2.metric(
-        "Sessions",
-        st.session_state.completed_sessions
-    )
-    col3.metric(
-        "Questions",
-        len(st.session_state.questions)
-    )
-    col4.metric(
-        "Flashcards",
-        len(st.session_state.flashcards)
-    )
+    col2.metric("Sessions", st.session_state.completed_sessions)
+    col3.metric("Questions", len(st.session_state.questions))
+    col4.metric("Flashcards", len(st.session_state.flashcards))
 
     left, right = st.columns([1.25, 1])
 
     with left:
+
         st.markdown("### Learning workspace")
 
         if st.session_state.notes:
+
             st.markdown(
                 f"""
-                <div class="panel">
-                    <div class="metric-label">ACTIVE SOURCE</div>
-                    <h3>{st.session_state.source_name}</h3>
-                    <p class="muted">
-                        {len(st.session_state.notes):,}
-                        characters loaded
-                    </p>
-                    <span class="tag">READY TO STUDY</span>
-                </div>
-                """,
+<div class="panel">
+    <div class="metric-label">ACTIVE SOURCE</div>
+    <h3>{st.session_state.source_name or "Pasted study notes"}</h3>
+    <p class="small-note">
+        {len(st.session_state.notes):,} characters loaded
+    </p>
+    <span class="tag">READY TO STUDY</span>
+</div>
+""",
                 unsafe_allow_html=True,
             )
-        else:
-            st.info(
-                "Load your study material in Create & Practice."
+
+            st.write(
+                "Your source material is ready. "
+                "Generate a practice set or create flashcards."
             )
 
-        st.write(
-            "Generate questions, revise concepts and identify "
-            "your weak areas."
-        )
+        else:
+            st.info(
+                "Start by loading your study material "
+                "in Create & Practice."
+            )
 
     with right:
+
         st.markdown("### Quick actions")
 
         st.markdown("""
-        - **Create & Practice:** Generate questions.
-        - **Flashcards:** Revise important concepts.
-        - **Exam Simulator:** Test your preparation.
-        - **Study Runner:** Learn through gameplay.
-        - **Ask Your Notes:** Get explanations.
-        """)
+- **Create & Practice:** Generate questions.
+- **Flashcards:** Revise important concepts.
+- **Exam Simulator:** Test your preparation.
+- **Study Runner:** Learn through gameplay.
+- **Ask Your Notes:** Get explanations.
+""")
 
     if st.session_state.history:
+
         st.markdown("### Recent activity")
 
         for item in reversed(st.session_state.history[-5:]):
+
             st.write(
                 f"- **{item['type']}** — "
                 f"{item['correct']}/{item['total']} "
@@ -520,7 +554,7 @@ elif page == "Create & Practice":
     st.subheader("Create & Practice")
 
     st.write(
-        "Upload your notes or paste your study material. "
+        "Upload your notes or paste the material. "
         "Cram.exe will build a targeted question set."
     )
 
@@ -529,12 +563,13 @@ elif page == "Create & Practice":
         uploaded = st.file_uploader(
             "Upload study material",
             type=["pdf", "txt", "md", "png", "jpg", "jpeg"],
+            help="Supported formats: PDF, TXT, Markdown and images.",
         )
 
         pasted = st.text_area(
             "Or paste your notes here",
             height=190,
-            placeholder="Paste your textbook notes here...",
+            placeholder="Paste textbook notes, a chapter summary, or class material...",
             key="pasted_notes",
         )
 
@@ -551,8 +586,10 @@ elif page == "Create & Practice":
             type="primary",
             use_container_width=True,
         ):
+
             try:
-                with st.spinner("Processing study material..."):
+
+                with st.spinner("Reading and processing your material..."):
 
                     if uploaded is not None:
                         source = extract_notes(uploaded)
@@ -562,11 +599,14 @@ elif page == "Create & Practice":
                         source_name = "Pasted notes"
 
                     if not source or len(source.strip()) < 30:
+
                         st.error(
                             "Add a file or paste at least "
                             "a few sentences of study material."
                         )
+
                     else:
+
                         st.session_state.notes = source[:16000]
                         st.session_state.source_name = source_name
 
@@ -584,7 +624,7 @@ elif page == "Create & Practice":
                         )
 
             except Exception as exc:
-                st.error(f"Could not process material: {exc}")
+                st.error(f"Could not process this material: {exc}")
 
     if st.session_state.notes:
 
@@ -601,21 +641,25 @@ elif page == "Create & Practice":
             type="primary",
             use_container_width=True,
         ):
+
             try:
-                with st.spinner(
-                    "Generating and validating questions..."
-                ):
+
+                with st.spinner("Generating and validating questions..."):
+
                     generated = make_questions(
                         st.session_state.notes,
                         count,
                     )
 
                 if not generated or len(generated) < 3:
+
                     st.error(
                         "The AI returned too few valid questions. "
-                        "Try again."
+                        "Try generating again."
                     )
+
                 else:
+
                     st.session_state.questions = generated
 
                     reset_practice()
@@ -628,11 +672,11 @@ elif page == "Create & Practice":
                     )
 
             except Exception as exc:
-                st.error(
-                    f"Question generation failed: {exc}"
-                )
+                st.error(f"Question generation failed: {exc}")
 
+    # --------------------------------------------------------
     # PRACTICE QUESTIONS
+    # --------------------------------------------------------
 
     if st.session_state.questions:
 
@@ -660,12 +704,10 @@ elif page == "Create & Practice":
                         f"{question.get('question', 'Question unavailable')}**"
                     )
 
-                    options = get_options(question)
+                    options = get_question_options(question)
 
                     if not options:
-                        st.warning(
-                            "This question has no valid options."
-                        )
+                        st.warning("This question has no valid options.")
                         continue
 
                     selected = st.radio(
@@ -688,6 +730,7 @@ elif page == "Create & Practice":
                 )
 
             if submitted:
+
                 st.session_state.answers = new_answers
                 st.session_state.submitted = True
                 st.rerun()
@@ -695,6 +738,7 @@ elif page == "Create & Practice":
         else:
 
             try:
+
                 result = safe_score(
                     st.session_state.questions,
                     st.session_state.answers,
@@ -731,6 +775,7 @@ elif page == "Create & Practice":
                     st.session_state.last_signature = signature
 
                 render_topic_results(result)
+
                 render_answer_review(
                     result.get("details", [])
                 )
@@ -739,29 +784,23 @@ elif page == "Create & Practice":
                     "Generate AI weak-point report",
                     use_container_width=True,
                 ):
+
                     try:
-                        with st.spinner(
-                            "Analysing your weak areas..."
-                        ):
-                            st.session_state.report = make_report(
-                                result
-                            )
+
+                        with st.spinner("Analysing your weak areas..."):
+                            st.session_state.report = make_report(result)
 
                     except Exception as exc:
-                        st.error(
-                            f"Could not generate report: {exc}"
-                        )
+                        st.error(f"Could not generate report: {exc}")
 
                 if st.session_state.report:
+
                     st.markdown("### Your revision report")
                     st.markdown(st.session_state.report)
 
                 st.download_button(
                     "Download practice report",
-                    data=make_downloadable_report(
-                        result,
-                        "Practice",
-                    ),
+                    data=make_downloadable_report(result, "Practice"),
                     file_name="cram-exe-practice-report.txt",
                     mime="text/plain",
                     use_container_width=True,
@@ -772,13 +811,12 @@ elif page == "Create & Practice":
                     type="primary",
                     use_container_width=True,
                 ):
+
                     reset_practice()
                     st.rerun()
 
             except Exception as exc:
-                st.error(
-                    f"Could not score this attempt: {exc}"
-                )
+                st.error(f"Could not score this attempt: {exc}")
 
 
 # ============================================================
@@ -809,6 +847,7 @@ elif page == "Flashcards":
         ):
 
             try:
+
                 with st.spinner("Creating flashcards..."):
 
                     cards = make_flashcards(
@@ -817,10 +856,13 @@ elif page == "Flashcards":
                     )
 
                 if not cards:
+
                     st.error(
                         "No flashcards were generated. Try again."
                     )
+
                 else:
+
                     st.session_state.flashcards = cards
                     st.session_state.card_index = 0
                     st.session_state.flashcard_run_id += 1
@@ -830,9 +872,7 @@ elif page == "Flashcards":
                     )
 
             except Exception as exc:
-                st.error(
-                    f"Flashcard generation failed: {exc}"
-                )
+                st.error(f"Flashcard generation failed: {exc}")
 
     if st.session_state.flashcards:
 
@@ -883,35 +923,42 @@ elif page == "Flashcards":
                 st.session_state[reveal_key] = True
 
             if st.session_state.get(reveal_key, False):
+
                 st.markdown("---")
                 st.markdown("**Answer**")
                 st.write(answer)
 
-        prev, next_col, restart = st.columns(3)
+        prev_col, next_col, restart_col = st.columns(3)
 
-        with prev:
+        with prev_col:
+
             if st.button(
                 "← Previous",
                 disabled=index == 0,
                 use_container_width=True,
             ):
+
                 st.session_state.card_index -= 1
                 st.rerun()
 
         with next_col:
+
             if st.button(
                 "Next →",
                 disabled=index >= len(cards) - 1,
                 use_container_width=True,
             ):
+
                 st.session_state.card_index += 1
                 st.rerun()
 
-        with restart:
+        with restart_col:
+
             if st.button(
                 "Restart",
                 use_container_width=True,
             ):
+
                 st.session_state.card_index = 0
                 st.rerun()
 
@@ -949,7 +996,7 @@ elif page == "Exam Simulator":
             )
 
             question = qs[current]
-            options = get_options(question)
+            options = get_question_options(question)
 
             top1, top2 = st.columns([3, 1])
 
@@ -958,15 +1005,13 @@ elif page == "Exam Simulator":
 
             st.markdown(
                 f"""
-                <div class="panel">
-                    <div class="eyebrow">
-                        EXAM QUESTION {current + 1}
-                    </div>
-                    <h3>
-                        {question.get('question', 'Question unavailable')}
-                    </h3>
-                </div>
-                """,
+<div class="panel">
+    <div class="eyebrow">
+        EXAM QUESTION {current + 1}
+    </div>
+    <h3>{question.get('question', 'Question unavailable')}</h3>
+</div>
+""",
                 unsafe_allow_html=True,
             )
 
@@ -992,14 +1037,10 @@ elif page == "Exam Simulator":
                     ),
                 )
 
-                st.session_state.exam_answers[current] = (
-                    selected_answer
-                )
+                st.session_state.exam_answers[current] = selected_answer
 
             else:
-                st.warning(
-                    "This question has no valid options."
-                )
+                st.warning("This question has no valid options.")
 
             back_col, next_col = st.columns(2)
 
@@ -1010,6 +1051,7 @@ elif page == "Exam Simulator":
                     disabled=current == 0,
                     use_container_width=True,
                 ):
+
                     st.session_state.exam_index -= 1
                     st.rerun()
 
@@ -1022,6 +1064,7 @@ elif page == "Exam Simulator":
                         type="primary",
                         use_container_width=True,
                     ):
+
                         st.session_state.exam_index += 1
                         st.rerun()
 
@@ -1032,6 +1075,7 @@ elif page == "Exam Simulator":
                         type="primary",
                         use_container_width=True,
                     ):
+
                         st.session_state.exam_done = True
                         st.rerun()
 
@@ -1087,10 +1131,7 @@ elif page == "Exam Simulator":
 
                 st.download_button(
                     "Download exam report",
-                    data=make_downloadable_report(
-                        result,
-                        "Exam",
-                    ),
+                    data=make_downloadable_report(result, "Exam"),
                     file_name="cram-exe-exam-report.txt",
                     mime="text/plain",
                     use_container_width=True,
@@ -1101,14 +1142,12 @@ elif page == "Exam Simulator":
                     type="primary",
                     use_container_width=True,
                 ):
+
                     reset_exam()
                     st.rerun()
 
             except Exception as exc:
-
-                st.error(
-                    f"Could not calculate exam result: {exc}"
-                )
+                st.error(f"Could not calculate exam result: {exc}")
 
 
 # ============================================================
@@ -1140,10 +1179,7 @@ elif page == "Study Runner":
             )
 
         except Exception as exc:
-
-            st.error(
-                f"Study Runner could not start: {exc}"
-            )
+            st.error(f"Study Runner could not start: {exc}")
 
 
 # ============================================================
@@ -1206,10 +1242,7 @@ elif page == "Ask Your Notes":
                     })
 
                 except Exception as exc:
-
-                    st.error(
-                        f"Could not answer from your notes: {exc}"
-                    )
+                    st.error(f"Could not answer from your notes: {exc}")
 
         for item in reversed(st.session_state.ask_history):
 
@@ -1231,25 +1264,21 @@ elif page == "Progress":
 
     history = st.session_state.history
 
-    col1, col2, col3 = st.columns(3)
+    a, b, c = st.columns(3)
 
-    col1.metric(
-        "Total XP",
-        st.session_state.xp,
-    )
+    a.metric("Total XP", st.session_state.xp)
 
-    col2.metric(
+    b.metric(
         "Completed sessions",
         st.session_state.completed_sessions,
     )
 
     average = (
-        sum(item["accuracy"] for item in history)
-        / len(history)
+        sum(item["accuracy"] for item in history) / len(history)
         if history else 0
     )
 
-    col3.metric(
+    c.metric(
         "Average accuracy",
         f"{average:.1f}%",
     )
@@ -1258,7 +1287,7 @@ elif page == "Progress":
 
         st.info(
             "Your performance history will appear here "
-            "after completing a practice set or exam."
+            "after you complete a practice set or exam."
         )
 
     else:
@@ -1327,6 +1356,7 @@ elif page == "Progress":
 
     if st.button(
         "Reset all learning data",
+        type="secondary",
         use_container_width=True,
     ):
 
@@ -1340,6 +1370,136 @@ elif page == "Progress":
 
 
 # ============================================================
+# UI SOUND EFFECTS
+# ============================================================
+
+components.html(
+    """
+<script>
+(() => {
+    try {
+        const host = window.parent;
+        const doc = host.document;
+
+        // Prevent duplicate listeners across Streamlit reruns.
+        if (host.__cramExeSoundInstalled) return;
+        host.__cramExeSoundInstalled = true;
+
+        let audioContext = null;
+        let lastSoundAt = 0;
+
+        function playSound(kind = "click") {
+            const now = Date.now();
+
+            if (now - lastSoundAt < 70) return;
+            lastSoundAt = now;
+
+            try {
+                const AudioContextClass =
+                    host.AudioContext || host.webkitAudioContext;
+
+                if (!AudioContextClass) return;
+
+                if (!audioContext) {
+                    audioContext = new AudioContextClass();
+                }
+
+                if (audioContext.state === "suspended") {
+                    audioContext.resume();
+                }
+
+                const oscillator = audioContext.createOscillator();
+                const gain = audioContext.createGain();
+
+                const start = audioContext.currentTime;
+
+                oscillator.type = "sine";
+
+                oscillator.frequency.setValueAtTime(
+                    kind === "select" ? 720 : 520,
+                    start
+                );
+
+                oscillator.frequency.exponentialRampToValueAtTime(
+                    kind === "select" ? 980 : 760,
+                    start + 0.035
+                );
+
+                gain.gain.setValueAtTime(0.0001, start);
+
+                gain.gain.exponentialRampToValueAtTime(
+                    0.035,
+                    start + 0.008
+                );
+
+                gain.gain.exponentialRampToValueAtTime(
+                    0.0001,
+                    start + 0.075
+                );
+
+                oscillator.connect(gain);
+                gain.connect(audioContext.destination);
+
+                oscillator.start(start);
+                oscillator.stop(start + 0.08);
+
+            } catch (error) {
+                // Audio must never interrupt the application.
+            }
+        }
+
+        // Buttons, tabs and interactive controls.
+        doc.addEventListener("click", (event) => {
+
+            const target = event.target;
+
+            if (!target || !target.closest) return;
+
+            const control = target.closest(
+                "button, [role='radio'], [role='checkbox'], " +
+                "[role='switch'], [role='tab']"
+            );
+
+            if (control) {
+                const role = control.getAttribute("role");
+
+                playSound(
+                    role ? "select" : "click"
+                );
+            }
+
+        }, true);
+
+        // Dropdowns and native form selections.
+        doc.addEventListener("change", (event) => {
+
+            const target = event.target;
+
+            if (!target) return;
+
+            if (
+                target.matches(
+                    "input[type='radio'], " +
+                    "input[type='checkbox'], select"
+                )
+            ) {
+                playSound("select");
+            }
+
+        }, true);
+
+    } catch (error) {
+        // The app remains usable if audio is restricted.
+    }
+})();
+</script>
+""",
+    height=0,
+    width=0,
+)
+
+
+# ============================================================
 # FOOTER
 # ============================================================
 
@@ -1347,15 +1507,15 @@ st.markdown("---")
 
 st.markdown(
     """
-    <div style="
-        text-align:center;
-        color:#718096;
-        font-size:.75rem;
-        padding:.5rem 0 1rem;
-    ">
-        CRAM.EXE · TURN YOUR NOTES INTO KNOWLEDGE
-        · BUILT FOR FOCUSED LEARNING
-    </div>
-    """,
+<div style="
+    text-align:center;
+    color:#718096;
+    font-size:.75rem;
+    padding:.5rem 0 1rem;
+">
+    CRAM.EXE · TURN YOUR NOTES INTO KNOWLEDGE
+    · BUILT FOR FOCUSED LEARNING
+</div>
+""",
     unsafe_allow_html=True,
 )

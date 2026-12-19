@@ -12,11 +12,17 @@ from quiz_engine import (
 )
 from study_runner import render_study_runner
 
+
 st.set_page_config(
     page_title="Cram.exe 2.0",
     page_icon="🧠",
     layout="wide"
 )
+
+
+# --------------------------------------------------
+# CUSTOM UI
+# --------------------------------------------------
 
 st.markdown("""
 <style>
@@ -168,7 +174,9 @@ hr {
 """, unsafe_allow_html=True)
 
 
+# --------------------------------------------------
 # SESSION STATE
+# --------------------------------------------------
 
 DEFAULTS = {
     "notes": "",
@@ -183,14 +191,27 @@ DEFAULTS = {
     "xp": 0,
     "completed_sessions": 0,
     "last_answer": "",
+
+    # Exam simulator
     "exam_index": 0,
     "exam_answers": {},
-    "exam_done": False
+    "exam_done": False,
+    "exam_run_id": 0,
+
+    "last_signature": ""
 }
 
 for key, value in DEFAULTS.items():
     if key not in st.session_state:
         st.session_state[key] = value
+
+
+def reset_exam():
+    """Reset exam progress and create a fresh widget-key namespace."""
+    st.session_state.exam_index = 0
+    st.session_state.exam_answers = {}
+    st.session_state.exam_done = False
+    st.session_state.exam_run_id += 1
 
 
 def reset_quiz():
@@ -201,9 +222,13 @@ def reset_quiz():
     st.session_state.flashcards = []
     st.session_state.card_index = 0
 
+    reset_exam()
+
+    st.session_state.last_signature = ""
+
 
 def metric_row():
-    a,b,c,d = st.columns(4)
+    a, b, c, d = st.columns(4)
 
     a.metric("XP", st.session_state.xp)
     b.metric("Sessions", st.session_state.completed_sessions)
@@ -217,7 +242,9 @@ def metric_row():
     d.metric("Latest score", f"{latest}%")
 
 
+# --------------------------------------------------
 # SIDEBAR
+# --------------------------------------------------
 
 with st.sidebar:
     st.markdown("## 🧠 CRAM.EXE")
@@ -242,17 +269,19 @@ with st.sidebar:
 
     count = st.slider(
         "Quiz question count",
-        5,20,10
+        5, 20, 10
     )
 
-    if st.button("↻ Reset current session",use_container_width=True):
+    if st.button("↻ Reset current session", use_container_width=True):
         reset_quiz()
         st.rerun()
 
     st.caption("POWERED BY GEMINI AI")
 
 
+# --------------------------------------------------
 # HERO
+# --------------------------------------------------
 
 st.markdown("""
 <div class="hero">
@@ -265,10 +294,12 @@ st.markdown("""
         Find weak areas before exam day.
     </p>
 </div>
-""",unsafe_allow_html=True)
+""", unsafe_allow_html=True)
 
 
+# --------------------------------------------------
 # DASHBOARD
+# --------------------------------------------------
 
 if page == "Dashboard":
 
@@ -276,7 +307,7 @@ if page == "Dashboard":
 
     metric_row()
 
-    left,right = st.columns([1.35,1])
+    left, right = st.columns([1.35, 1])
 
     with left:
         st.markdown("""
@@ -287,7 +318,7 @@ if page == "Dashboard":
                 Upload notes and generate intelligent practice material.
             </p>
         </div>
-        """,unsafe_allow_html=True)
+        """, unsafe_allow_html=True)
 
     with right:
         material = (
@@ -304,16 +335,16 @@ if page == "Dashboard":
                 {len(st.session_state.notes):,} characters loaded
             </p>
         </div>
-        """,unsafe_allow_html=True)
+        """, unsafe_allow_html=True)
 
     st.markdown("### Your toolkit")
 
-    c1,c2,c3 = st.columns(3)
+    c1, c2, c3 = st.columns(3)
 
-    for col,icon,title,desc in [
-        (c1,"🎯","AI Quizzes","Practice and review mistakes."),
-        (c2,"🃏","Flashcards","Improve active recall."),
-        (c3,"🏃","Study Runner","Learn through gameplay.")
+    for col, icon, title, desc in [
+        (c1, "🎯", "AI Quizzes", "Practice and review mistakes."),
+        (c2, "🃏", "Flashcards", "Improve active recall."),
+        (c3, "🏃", "Study Runner", "Learn through gameplay.")
     ]:
         with col:
             st.markdown(f"""
@@ -322,7 +353,7 @@ if page == "Dashboard":
                 <b>{title}</b>
                 <p class="small-muted">{desc}</p>
             </div>
-            """,unsafe_allow_html=True)
+            """, unsafe_allow_html=True)
 
     if st.session_state.history:
         st.markdown("### Recent performance")
@@ -335,7 +366,9 @@ if page == "Dashboard":
             )
 
 
+# --------------------------------------------------
 # CREATE AND PRACTICE
+# --------------------------------------------------
 
 elif page == "Create & Practice":
 
@@ -343,7 +376,7 @@ elif page == "Create & Practice":
 
     uploaded = st.file_uploader(
         "Upload study material",
-        type=["pdf","png","jpg","jpeg"]
+        type=["pdf", "png", "jpg", "jpeg"]
     )
 
     pasted = st.text_area(
@@ -391,6 +424,11 @@ elif page == "Create & Practice":
                     st.session_state.report = ""
                     st.session_state.flashcards = []
 
+                    # Important: reset any previous exam.
+                    reset_exam()
+
+                    st.session_state.last_signature = ""
+
                     st.success(
                         f"{len(qs)} questions generated successfully."
                     )
@@ -411,7 +449,7 @@ elif page == "Create & Practice":
 
                 selected = {}
 
-                for i,q in enumerate(questions):
+                for i, q in enumerate(questions):
 
                     st.markdown(f"**{i+1:02d}. {q['question']}**")
                     st.caption("TOPIC · " + q["topic"])
@@ -446,15 +484,15 @@ elif page == "Create & Practice":
 
             st.markdown("### Results")
 
-            a,b,c = st.columns(3)
+            a, b, c = st.columns(3)
 
-            a.metric("Score",f"{result['correct']}/{result['total']}")
-            b.metric("Accuracy",f"{result['accuracy']}%")
-            c.metric("Topics",len(result["topics"]))
+            a.metric("Score", f"{result['correct']}/{result['total']}")
+            b.metric("Accuracy", f"{result['accuracy']}%")
+            c.metric("Topics", len(result["topics"]))
 
-            st.progress(result["accuracy"]/100)
+            st.progress(result["accuracy"] / 100)
 
-            for topic,data in result["topics"].items():
+            for topic, data in result["topics"].items():
 
                 st.write(
                     f"**{topic}** · "
@@ -462,19 +500,23 @@ elif page == "Create & Practice":
                     f"{data['accuracy']}%"
                 )
 
-                st.progress(data["accuracy"]/100)
+                st.progress(data["accuracy"] / 100)
 
             st.markdown("### Review your answers")
 
-            for i,d in enumerate(result["details"]):
+            for i, d in enumerate(result["details"]):
 
                 with st.expander(
                     f"{'✅' if d['correct'] else '❌'} "
                     f"Question {i+1}: {d['question']}"
                 ):
 
-                    st.write("Your answer:",d["your_answer"] or "Not answered")
-                    st.write("Correct answer:",d["correct_answer"])
+                    st.write(
+                        "Your answer:",
+                        d["your_answer"] or "Not answered"
+                    )
+
+                    st.write("Correct answer:", d["correct_answer"])
                     st.caption(d["explanation"])
 
             if st.button(
@@ -501,11 +543,17 @@ elif page == "Create & Practice":
                     file_name="cram_revision_report.txt"
                 )
 
-            if st.button("Retake quiz",use_container_width=True):
+            if st.button("Retake quiz", use_container_width=True):
 
                 st.session_state.answers = {}
                 st.session_state.submitted = False
                 st.session_state.report = ""
+
+                # Reset practice widget state using a new key namespace.
+                st.session_state.practice_run_id = (
+                    st.session_state.get("practice_run_id", 0) + 1
+                )
+
                 st.rerun()
 
             signature = (
@@ -519,17 +567,19 @@ elif page == "Create & Practice":
                 st.session_state.last_signature = signature
 
                 st.session_state.history.append({
-                    "date":datetime.now().strftime("%d %b %Y %H:%M"),
-                    "accuracy":result["accuracy"],
-                    "correct":result["correct"],
-                    "total":result["total"]
+                    "date": datetime.now().strftime("%d %b %Y %H:%M"),
+                    "accuracy": result["accuracy"],
+                    "correct": result["correct"],
+                    "total": result["total"]
                 })
 
-                st.session_state.xp += result["correct"]*10+20
+                st.session_state.xp += result["correct"] * 10 + 20
                 st.session_state.completed_sessions += 1
 
 
+# --------------------------------------------------
 # FLASHCARDS
+# --------------------------------------------------
 
 elif page == "Flashcards":
 
@@ -543,15 +593,15 @@ elif page == "Flashcards":
 
         if not st.session_state.flashcards:
 
-            n = st.slider("Number of flashcards",5,25,12)
+            n = st.slider("Number of flashcards", 5, 25, 12)
 
-            if st.button("Generate flashcards",type="primary"):
+            if st.button("Generate flashcards", type="primary"):
 
                 try:
                     with st.spinner("Creating flashcards..."):
 
                         st.session_state.flashcards = make_flashcards(
-                            st.session_state.notes,n
+                            st.session_state.notes, n
                         )
 
                         st.session_state.card_index = 0
@@ -567,32 +617,38 @@ elif page == "Flashcards":
             card = cards[idx]
 
             st.caption(f"CARD {idx+1} / {len(cards)}")
-            st.progress((idx+1)/len(cards))
+            st.progress((idx + 1) / len(cards))
 
             st.markdown(f"""
             <div class="panel">
                 <div class="kicker">QUESTION</div>
                 <h2>{card['front']}</h2>
             </div>
-            """,unsafe_allow_html=True)
+            """, unsafe_allow_html=True)
 
             with st.expander("Reveal answer"):
                 st.markdown(card["back"])
 
-            p,n = st.columns(2)
+            p, n = st.columns(2)
 
             with p:
-                if st.button("← Previous",use_container_width=True):
-                    st.session_state.card_index = (idx-1)%len(cards)
+                if st.button("← Previous", use_container_width=True):
+                    st.session_state.card_index = (idx - 1) % len(cards)
                     st.rerun()
 
             with n:
-                if st.button("Next card →",type="primary",use_container_width=True):
-                    st.session_state.card_index = (idx+1)%len(cards)
+                if st.button(
+                    "Next card →",
+                    type="primary",
+                    use_container_width=True
+                ):
+                    st.session_state.card_index = (idx + 1) % len(cards)
                     st.rerun()
 
 
+# --------------------------------------------------
 # EXAM SIMULATOR
+# --------------------------------------------------
 
 elif page == "Exam Simulator":
 
@@ -606,188 +662,122 @@ elif page == "Exam Simulator":
 
     else:
 
-        if st.button("Start / restart exam",use_container_width=True):
+        if st.button(
+            "Start / restart exam",
+            use_container_width=True
+        ):
 
-            st.session_state.exam_index = 0
-            st.session_state.exam_answers = {}
-            st.session_state.exam_done = False
+            reset_exam()
             st.rerun()
 
         if not st.session_state.exam_done:
 
+            # Protect against an invalid index.
             i = st.session_state.exam_index
+
+            if i >= len(qs):
+                i = 0
+                st.session_state.exam_index = 0
+
             q = qs[i]
 
-            st.progress((i+1)/len(qs))
-            st.caption(f"QUESTION {i+1} OF {len(qs)}")
-            st.markdown(f"## {q['question']}")
+            # Protect against missing or malformed options.
+            options = q.get("options", [])
 
-            choice = st.radio(
-                "Select an answer",
-                q["options"],
-                index=(
-                    q["options"].index(st.session_state.exam_answers[i])
-                    if i in st.session_state.exam_answers else None
-                ),
-                key=f"exam_choice_{i}"
-            )
+            if not isinstance(options, list) or not options:
 
-            st.session_state.exam_answers[i] = choice
+                st.error(
+                    f"Question {i+1} has no valid answer options. "
+                    "Please generate the quiz again."
+                )
 
-            x,y = st.columns(2)
+            else:
 
-            with x:
-                if st.button("← Previous",disabled=i==0,use_container_width=True):
-                    st.session_state.exam_index -= 1
-                    st.rerun()
+                st.progress((i + 1) / len(qs))
+                st.caption(f"QUESTION {i+1} OF {len(qs)}")
+                st.markdown(f"## {q['question']}")
 
-            with y:
+                # Get saved answer safely.
+                saved_answer = st.session_state.exam_answers.get(i)
 
-                label = "Finish exam" if i==len(qs)-1 else "Next question →"
+                # Only restore the saved answer if it exists
+                # in the current question's options.
+                selected_index = (
+                    options.index(saved_answer)
+                    if saved_answer in options
+                    else None
+                )
 
-                if st.button(label,type="primary",use_container_width=True):
+                # Unique widget key for each exam attempt.
+                # This prevents stale Streamlit widget state
+                # from previous exams.
+                widget_key = (
+                    f"exam_choice_"
+                    f"{st.session_state.exam_run_id}_"
+                    f"{i}"
+                )
 
-                    if i == len(qs)-1:
-                        st.session_state.exam_done = True
-                    else:
-                        st.session_state.exam_index += 1
+                # If a stored widget value is invalid, remove it.
+                if widget_key in st.session_state:
+                    if st.session_state[widget_key] not in options:
+                        del st.session_state[widget_key]
 
-                    st.rerun()
+                choice = st.radio(
+                    "Select an answer",
+                    options,
+                    index=selected_index,
+                    key=widget_key
+                )
+
+                # Keep the selected answer synchronized.
+                st.session_state.exam_answers[i] = choice
+
+                x, y = st.columns(2)
+
+                with x:
+
+                    if st.button(
+                        "← Previous",
+                        disabled=i == 0,
+                        use_container_width=True
+                    ):
+
+                        st.session_state.exam_index -= 1
+                        st.rerun()
+
+                with y:
+
+                    label = (
+                        "Finish exam"
+                        if i == len(qs) - 1
+                        else "Next question →"
+                    )
+
+                    if st.button(
+                        label,
+                        type="primary",
+                        use_container_width=True
+                    ):
+
+                        if i == len(qs) - 1:
+
+                            st.session_state.exam_done = True
+
+                        else:
+
+                            st.session_state.exam_index += 1
+
+                        st.rerun()
 
         else:
 
-            result = score(qs,st.session_state.exam_answers)
+            st.success("Exam completed!")
+
+            result = score(
+                qs,
+                st.session_state.exam_answers
+            )
 
             st.metric(
                 "Final score",
-                f"{result['correct']}/{result['total']} ({result['accuracy']}%)"
-            )
-
-            for i,d in enumerate(result["details"]):
-
-                with st.expander(
-                    f"{'✓' if d['correct'] else '✗'} {i+1}. {d['question']}"
-                ):
-
-                    st.write("Correct answer:",d["correct_answer"])
-                    st.caption(d["explanation"])
-
-
-# STUDY RUNNER
-
-elif page == "Study Runner":
-
-    st.subheader("🎮 Study Runner")
-
-    st.caption(
-        "Collect coins, avoid obstacles and answer knowledge gates."
-    )
-
-    if not st.session_state.questions:
-        st.info("Generate a quiz first to power the game.")
-    else:
-        render_study_runner(st.session_state.questions)
-
-
-# ASK YOUR NOTES
-
-elif page == "Ask Your Notes":
-
-    st.subheader("Ask questions about your uploaded material")
-
-    if not st.session_state.notes:
-
-        st.info("Load notes first.")
-
-    else:
-
-        prompt = st.text_area(
-            "What do you want explained?",
-            placeholder="Explain Newton's second law in simple terms..."
-        )
-
-        if st.button(
-            "Ask Cram.exe",
-            type="primary",
-            disabled=not prompt.strip()
-        ):
-
-            try:
-                with st.spinner("Finding the answer in your notes..."):
-
-                    answer = answer_from_notes(
-                        st.session_state.notes,
-                        prompt
-                    )
-
-                    st.session_state.last_answer = answer
-
-            except Exception as e:
-                st.error(str(e))
-
-        if st.session_state.last_answer:
-
-            st.markdown(
-                '<div class="panel">',
-                unsafe_allow_html=True
-            )
-
-            st.markdown(st.session_state.last_answer)
-
-            st.markdown('</div>',unsafe_allow_html=True)
-
-            st.download_button(
-                "Download explanation",
-                st.session_state.last_answer,
-                file_name="cram_explanation.txt"
-            )
-
-
-# PROGRESS
-
-elif page == "Progress":
-
-    st.subheader("Progress & performance")
-
-    metric_row()
-
-    if not st.session_state.history:
-
-        st.info("Complete a quiz to start building your progress history.")
-
-    else:
-
-        st.markdown("### Session history")
-
-        for item in reversed(st.session_state.history):
-
-            st.write(
-                f"**{item['date']}** — "
-                f"{item['correct']}/{item['total']} "
-                f"({item['accuracy']}%)"
-            )
-
-            st.progress(item["accuracy"]/100)
-
-        st.caption(
-            "Progress is session-based and may reset when the session ends."
-        )
-
-        if st.button("Clear progress history"):
-
-            st.session_state.history = []
-            st.session_state.xp = 0
-            st.session_state.completed_sessions = 0
-            st.rerun()
-
-
-# FOOTER
-
-st.markdown("---")
-
-st.markdown(
-    "<p style='text-align:center;color:#718096;font-size:11px'>"
-    "CRAM.EXE 2.0 · BUILT FOR BETTER LEARNING"
-    "</p>",
-    unsafe_allow_html=True
-)
+                f"
